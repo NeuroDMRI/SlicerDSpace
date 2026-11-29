@@ -958,10 +958,21 @@ class WmaPreprocessingUkfWindowsSimulationTests(unittest.TestCase):
             cuda_root = root / "CUDA" / "v12.4"
             (cuda_root / "bin").mkdir(parents=True)
 
+            # Keep the search inside the simulated SLICER_HOME: the real function also adds the
+            # repo root and the running Slicer's root, and a host extension there can win.
+            real_roots = ukf._extension_search_roots
+
+            def simulated_roots():
+                return [r for r in real_roots() if r == root]
+
             with (
                 patch.dict(os.environ, {"SLICER_HOME": str(root)}, clear=True),
                 patch("shutil.which", return_value=None),
                 patch("shared.pipeline.resolve_cli_executable", side_effect=RuntimeError("headless")),
+                patch.object(ukf, "_extension_search_roots", side_effect=simulated_roots),
+                patch("shared.native_runtimes.runtime_root", return_value=root / "no-user-runtimes"),
+                # Simulate an AVX2-capable Windows host; the real probe reports False under Rosetta.
+                patch.object(ukf, "_host_supports_avx2", return_value=True),
             ):
                 found = ukf.resolve_executable()
             self.assertEqual(found, ukf_exe.resolve())

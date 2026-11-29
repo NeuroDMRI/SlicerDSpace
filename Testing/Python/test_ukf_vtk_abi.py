@@ -37,8 +37,12 @@ class UkfVtkAbiTest(unittest.TestCase):
     def resolve(self, version, rejected_cli=None):
         env = {k: v for k, v in os.environ.items()
                if k not in ("SLICERDSPACE_UKF_EXECUTABLE", "UKF_GPU_EXECUTABLE")}
+        # The host AVX2 probe reports False under Rosetta and would reject the ukf-win-x64 standalone;
+        # these tests check the VTK guard only, so simulate an AVX2-capable host.
         with self.running(version), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ukf, "_host_supports_avx2", return_value=True), \
                 mock.patch.object(ukf, "_extension_search_roots", return_value=[self.root]), \
+                mock.patch("shared.native_runtimes.runtime_root", return_value=self.root / "no-user-runtimes"), \
                 mock.patch.object(ukf.shutil, "which", return_value=None), \
                 mock.patch("shared.pipeline.resolve_cli_executable",
                            side_effect=(lambda _n: str(rejected_cli)) if rejected_cli else RuntimeError("no registry")):

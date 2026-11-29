@@ -41,6 +41,10 @@ class ArmExecCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         os.environ.pop(ep.ARM64_EXEC_DISABLE_ENV, None)
+        # An inherited DYLD_* (the PythonSlicer launcher's, on the CI runner) is forwarded with ``arch -e``;
+        # the exact-argv expectations assume none. test_dyld_variables_pass_through_arch_e_option covers it.
+        for key in [key for key in os.environ if key.startswith("DYLD_")]:
+            del os.environ[key]
 
     def binary(self, name, data):
         path = self.tmp / name
@@ -173,6 +177,29 @@ class CallSiteTests(ArmExecCase):
         with patch.object(saf.subprocess, "run", run):
             saf._run_mrtrix_command([tckstats, "-output", "count"])
         self.assertEqual(seen["argv"][:3], [str(self.arch), "-arm64", tckstats])
+
+
+class _LauncherDyldInEnvironment:
+    """CI condition: on the macOS runner the PythonSlicer launcher's DYLD_LIBRARY_PATH stays in os.environ.
+
+    Run 46100158222: native_arm64_argv then forwarded it with ``arch -e`` and the exact-argv tests failed.
+    Locally the launcher sets it (--launcher-dump-environment) but python-real does not receive it, so these
+    subclasses set it in Python.
+    """
+
+    def setUp(self):
+        patcher = patch.dict(os.environ, {"DYLD_LIBRARY_PATH": "/Slicer.app/Contents/bin/../lib/Slicer-5.12"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+
+class NativeArm64ArgvUnderLauncherDyldTests(_LauncherDyldInEnvironment, NativeArm64ArgvTests):
+    pass
+
+
+class CallSiteUnderLauncherDyldTests(_LauncherDyldInEnvironment, CallSiteTests):
+    pass
 
 
 class MpsOomCacheReleaseTests(unittest.TestCase):

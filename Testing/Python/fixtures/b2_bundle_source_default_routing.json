@@ -6,6 +6,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -17,6 +18,7 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -24,10 +26,11 @@
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.wmql",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -47,6 +50,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -66,6 +70,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -73,10 +78,11 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
    "connectome.streamline_count@csd_act",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -101,6 +107,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -112,6 +119,7 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -119,10 +127,11 @@
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
   "plan_items": [
    "bundles.tractcloud",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -142,6 +151,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -163,6 +173,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -172,12 +183,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
    "connectome.streamline_count@csd_act",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -202,6 +214,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -212,16 +225,18 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.wmql",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -240,6 +255,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "wma",
@@ -250,16 +266,18 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "wma",
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by Connectome)",
   "plan_items": [
    "bundles.wma",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -278,6 +296,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "tractcloud",
@@ -288,16 +307,18 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "tractcloud",
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by Connectome)",
   "plan_items": [
    "bundles.tractcloud",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -316,6 +337,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -328,6 +350,7 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -336,12 +359,13 @@
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.tractcloud",
    "bundles.wma",
    "bundles.wmql",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -360,6 +384,7 @@
     "Test1",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -370,16 +395,18 @@
   ],
   "closed_algorithms": "dti_det",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.wmql",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det"
   ],
@@ -398,6 +425,7 @@
     "Test1__dti_det",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "connectome"
@@ -416,16 +444,18 @@
   ],
   "closed_algorithms": "dti_det,ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "wma",
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDParcel (needed by Connectome); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by Connectome); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
    "connectome.streamline_count@dti_det",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det@dti_det",
    "tractography.ukf@ukf"
@@ -449,6 +479,7 @@
     "Test1",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "tractcloud",
@@ -459,16 +490,18 @@
   ],
   "closed_algorithms": "dti_det",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "tractcloud",
    "connectome"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by Connectome)",
   "plan_items": [
    "bundles.tractcloud",
    "connectome.streamline_count",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det"
   ],
@@ -487,6 +520,7 @@
     "Test1__dti_det",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -507,6 +541,7 @@
   ],
   "closed_algorithms": "dti_det,ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -515,12 +550,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles and Connectome); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles and Connectome); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@dti_det",
    "bundles.wma@ukf",
    "bundles.wmql@dti_det",
    "connectome.streamline_count@dti_det",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det@dti_det",
    "tractography.ukf@ukf"
@@ -544,6 +580,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -565,6 +602,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -572,12 +610,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -598,6 +637,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -618,6 +658,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -625,11 +666,12 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
   "plan_items": [
    "bundles.wma@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -650,6 +692,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -671,6 +714,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -678,12 +722,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -704,6 +749,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -728,6 +774,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -737,7 +784,7 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
@@ -746,6 +793,7 @@
    "bundles.wmql@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -766,6 +814,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -797,6 +846,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -804,7 +854,7 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@dti_det",
@@ -812,6 +862,7 @@
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@dti_det",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -833,6 +884,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -862,6 +914,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -869,12 +922,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
   "plan_items": [
    "bundles.wma@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@dti_det",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -896,6 +950,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -927,6 +982,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -934,7 +990,7 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
@@ -942,6 +998,7 @@
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@dti_det",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -963,6 +1020,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -998,6 +1056,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -1007,7 +1066,7 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
@@ -1019,6 +1078,7 @@
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@dti_det",
    "connectome.streamline_count@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1040,6 +1100,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -1064,6 +1125,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -1074,12 +1136,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@saf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -1103,6 +1166,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -1134,6 +1198,7 @@
   ],
   "closed_algorithms": "csd_act,saf,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -1144,11 +1209,12 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -1177,6 +1243,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -1201,6 +1268,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -1211,12 +1279,13 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -1240,6 +1309,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -1275,6 +1345,7 @@
   ],
   "closed_algorithms": "csd_act,saf,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -1287,7 +1358,7 @@
    "connectome"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles and Connectome); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
@@ -1296,6 +1367,7 @@
    "bundles.wmql@saf",
    "connectome.streamline_count@csd_act",
    "connectome.streamline_count@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -1324,6 +1396,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1334,15 +1407,17 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -1394,6 +1469,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1404,15 +1480,17 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
   "plan_items": [
    "bundles.tractcloud",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -1430,6 +1508,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1450,6 +1529,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -1458,11 +1538,12 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1485,6 +1566,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles"
@@ -1494,14 +1576,16 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel, Tractography (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel, Tractography (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -1578,6 +1662,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -1589,6 +1674,7 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -1596,11 +1682,12 @@
    "tractcloud"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
   "plan_items": [
    "bundles.tractcloud",
    "bundles.wma",
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -1617,6 +1704,7 @@
     "Test1",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles"
@@ -1626,14 +1714,16 @@
   ],
   "closed_algorithms": "dti_det",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel, Tractography (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel, Tractography (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det"
   ],
@@ -1714,6 +1804,7 @@
     "Test1__dti_det",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -1733,6 +1824,7 @@
   ],
   "closed_algorithms": "dti_det,ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -1740,11 +1832,12 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@dti_det",
    "bundles.wma@ukf",
    "bundles.wmql@dti_det",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det@dti_det",
    "tractography.ukf@ukf"
@@ -1766,6 +1859,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1785,16 +1879,18 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1813,6 +1909,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography"
@@ -1831,15 +1928,17 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1858,6 +1957,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1877,16 +1977,18 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1905,6 +2007,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1927,6 +2030,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -1935,13 +2039,14 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -1960,6 +2065,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -1988,17 +2094,19 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@dti_det",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2018,6 +2126,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography"
@@ -2044,15 +2153,17 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2072,6 +2183,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2100,17 +2212,19 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); Tractography (needed by TractCloud)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
    "bundles.tractcloud@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2130,6 +2244,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2162,6 +2277,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -2170,7 +2286,7 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); Tractography (needed by WMQL bundles and WMA and TractCloud)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
@@ -2179,6 +2295,7 @@
    "bundles.wmql@csd_act",
    "bundles.wmql@dti_det",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2198,6 +2315,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -2220,6 +2338,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -2229,10 +2348,11 @@
    "saf"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by WMQL bundles and SAF)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by WMQL bundles and SAF)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -2288,6 +2408,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -2310,6 +2431,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -2319,10 +2441,11 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by SAF and TractCloud)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by SAF and TractCloud)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -2344,6 +2467,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -2377,6 +2501,7 @@
   ],
   "closed_algorithms": "csd_act,saf,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -2388,13 +2513,14 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by WMQL bundles and SAF and WMA and TractCloud); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); Tractography (needed by WMQL bundles and SAF and WMA and TractCloud); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
    "bundles.wmql@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -2421,6 +2547,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2431,15 +2558,17 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -2458,6 +2587,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography"
@@ -2476,15 +2606,17 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2508,6 +2640,7 @@
     "Test1",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2518,15 +2651,17 @@
   ],
   "closed_algorithms": "csd_act",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography)",
   "plan_items": [
    "bundles.tractcloud",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act"
@@ -2545,6 +2680,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2565,6 +2701,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -2573,11 +2710,12 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2601,6 +2739,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles"
@@ -2610,14 +2749,16 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -2697,6 +2838,7 @@
     "Test1",
     "ukf",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -2708,6 +2850,7 @@
   ],
   "closed_algorithms": "ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -2715,11 +2858,12 @@
    "tractcloud"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles)",
   "plan_items": [
    "bundles.tractcloud",
    "bundles.wma",
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.ukf"
   ],
@@ -2737,6 +2881,7 @@
     "Test1",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles"
@@ -2746,14 +2891,16 @@
   ],
   "closed_algorithms": "dti_det",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": false,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles)",
   "plan_items": [
    "bundles.wmql",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det"
   ],
@@ -2846,6 +2993,7 @@
     "Test1__dti_det",
     "dti_det",
     [
+     "microstructure",
      "parcellation",
      "tractography",
      "bundles",
@@ -2865,6 +3013,7 @@
   ],
   "closed_algorithms": "dti_det,ukf",
   "closed_targets": [
+   "microstructure",
    "parcellation",
    "tractography",
    "bundles",
@@ -2872,11 +3021,12 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDParcel (needed by WMQL bundles); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDParcel); DDParcel (needed by WMQL bundles); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@dti_det",
    "bundles.wma@ukf",
    "bundles.wmql@dti_det",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "tractography.dti_det@dti_det",
    "tractography.ukf@ukf"
@@ -2899,6 +3049,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -2918,16 +3069,18 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2947,6 +3100,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography"
@@ -2965,15 +3119,17 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -2993,6 +3149,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -3012,16 +3169,18 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3041,6 +3200,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -3063,6 +3223,7 @@
   ],
   "closed_algorithms": "csd_act,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -3071,13 +3232,14 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@ukf",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3097,6 +3259,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -3125,17 +3288,19 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "bundles"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@dti_det",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3156,6 +3321,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography"
@@ -3182,15 +3348,17 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3211,6 +3379,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -3239,17 +3408,19 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg, DDParcel (needed by CSD/ACT tractography)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
    "bundles.tractcloud@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3270,6 +3441,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "tractography",
@@ -3302,6 +3474,7 @@
   ],
   "closed_algorithms": "csd_act,ukf,dti_det",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "tractography",
@@ -3310,7 +3483,7 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@dti_det",
@@ -3319,6 +3492,7 @@
    "bundles.wmql@csd_act",
    "bundles.wmql@dti_det",
    "bundles.wmql@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "tractography.csd_act@csd_act",
@@ -3339,6 +3513,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -3361,6 +3536,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -3370,10 +3546,11 @@
    "saf"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
   "plan_items": [
    "bundles.wmql@csd_act",
    "bundles.wmql@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -3396,6 +3573,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -3425,6 +3603,7 @@
   ],
   "closed_algorithms": "csd_act,saf,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -3434,9 +3613,10 @@
    "wma"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.wma@ukf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -3464,6 +3644,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -3486,6 +3667,7 @@
   ],
   "closed_algorithms": "csd_act,saf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -3495,10 +3677,11 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg, DDParcel (needed by CSD/ACT tractography); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",
@@ -3521,6 +3704,7 @@
     "Test1__csd_act",
     "csd_act",
     [
+     "microstructure",
      "segmentation",
      "parcellation",
      "surface",
@@ -3554,6 +3738,7 @@
   ],
   "closed_algorithms": "csd_act,saf,ukf",
   "closed_targets": [
+   "microstructure",
    "segmentation",
    "parcellation",
    "surface",
@@ -3565,13 +3750,14 @@
    "tractcloud"
   ],
   "multi": true,
-  "notice": "Also runs automatically: DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
+  "notice": "Also runs automatically: DTI (needed by DDSeg and DDParcel and DDSurfer); DDSeg (needed by CSD/ACT tractography); DDParcel (needed by CSD/ACT tractography and WMQL bundles); DDSurfer (needed by Surface postprocess); Surface postprocess (needed by CSD/ACT tractography and SAF); UKF tractography (needed by WMA)",
   "plan_items": [
    "bundles.tractcloud@csd_act",
    "bundles.tractcloud@saf",
    "bundles.wma@ukf",
    "bundles.wmql@csd_act",
    "bundles.wmql@saf",
+   "microstructure.dti",
    "parcellation.ddparcel",
    "segmentation.ddseg",
    "surface.ddsurfer",

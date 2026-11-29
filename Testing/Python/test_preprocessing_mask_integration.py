@@ -71,9 +71,21 @@ def _pnl_options(root: Path) -> dict:
     }
 
 
+def _write_fake_with_test_imports(path: Path, body: str) -> Path:
+    """A fake command whose body may import the test process's packages (nibabel, numpy).
+
+    The product runs dwifslpreproc with ``managed_tool_environment``, which removes PYTHONPATH on purpose. The
+    CI job installs nibabel only into a folder on PYTHONPATH, so the fake must get the test process's import
+    path from the script itself. The entries are appended, so the child's own site-packages keep priority.
+    """
+    paths = [entry for entry in sys.path if isinstance(entry, str) and entry]
+    prelude = f"import sys\nsys.path.extend(p for p in {paths!r} if p not in sys.path)\n"
+    return _write_fake_command(path, prelude + body)
+
+
 def _shifted_dwifslpreproc(bin_dir: Path) -> None:
     """A dwifslpreproc stand-in that moves the corrected image by 2 mm, as a motion/eddy correction can."""
-    _write_fake_command(
+    _write_fake_with_test_imports(
         bin_dir / "dwifslpreproc",
         """
 import pathlib, shutil, sys
@@ -225,6 +237,28 @@ class PreprocessingMaskIntegrationTest(unittest.TestCase):
             self.assertEqual(canonical.read_bytes(), original)
             qc = json.loads((subject / "preprocessed/05_qc/100307_preproc_qc.json").read_text())
             self.assertEqual(qc["status"], "failed")
+
+    def test_fake_correction_imports_a_package_reachable_only_through_pythonpath(self):
+        """CI condition (M7): the test packages are on PYTHONPATH only, and the tool environment removes it."""
+        import subprocess
+        from shared.external_process import managed_tool_environment
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = root / "test site"
+            site.mkdir()
+            (site / "m7_ci_only_package.py").write_text("VALUE = 7\n")
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            with mock.patch.dict("os.environ", {"PYTHONPATH": str(site)}), \
+                    mock.patch.object(sys, "path", [*sys.path, str(site)]):
+                fake = _write_fake_with_test_imports(
+                    bin_dir / "dwifslpreproc", "import m7_ci_only_package\nprint(m7_ci_only_package.VALUE)\n")
+                env = managed_tool_environment(mrtrix_bin_dir=bin_dir, fsl_bin_dir=bin_dir)
+            self.assertNotIn("PYTHONPATH", env)
+            result = subprocess.run([str(fake)], env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.strip(), "7")
 
     def test_provided_missing_mask_fails_without_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:

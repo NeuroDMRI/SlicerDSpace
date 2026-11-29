@@ -153,6 +153,9 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     str(dependency_config),
                     "--targets",
                     "tractography",
+                    # The MRtrix dependency belongs to CSD/ACT; pin it (the saved-config default is UKF since 6d85fb0b).
+                    "--tractography-backend",
+                    "csd_act",
                     "--doctor",
                 ],
                 check=True,
@@ -183,6 +186,11 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     "--subject-root",
                     str(subject_root),
                     "--all",
+                    # Pin the backends this test checks; the saved-config default is UKF + TractCloud since 6d85fb0b.
+                    "--tractography-backend",
+                    "csd_act",
+                    "--bundle-backend",
+                    "wmql",
                 ],
                 check=True,
                 capture_output=True,
@@ -254,6 +262,9 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     str(subject_root),
                     "--targets",
                     "saf,wma,tractcloud",
+                    # Pin CSD/ACT tracking; the saved-config default is UKF since 6d85fb0b.
+                    "--tractography-backend",
+                    "csd_act",
                 ],
                 check=True,
                 capture_output=True,
@@ -287,6 +298,9 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     "bundles",
                     "--bundle-backend",
                     "all",
+                    # Pin CSD/ACT tracking; the saved-config default is UKF since 6d85fb0b.
+                    "--tractography-backend",
+                    "csd_act",
                 ],
                 check=True,
                 capture_output=True,
@@ -543,6 +557,10 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     str(subject_root),
                     "--targets",
                     "validation,tractography",
+                    # Pin CSD/ACT: it blocks on missing DDSeg ("upstream") on every machine; UKF depends on the
+                    # installed UKF CLI. The saved-config default is UKF since 6d85fb0b.
+                    "--tractography-backend",
+                    "csd_act",
                     "--plan",
                     "--skip-environment-check",
                 ],

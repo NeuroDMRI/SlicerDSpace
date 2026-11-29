@@ -13,7 +13,7 @@ import tempfile
 import time
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Iterator, Mapping, Optional
 
 
@@ -259,7 +259,8 @@ def normalize_slicer_python_launch(program: str, args: list[str]) -> tuple[str, 
             if wrapped is not None:
                 return program, ["--launch", "PythonSlicer", *wrapped]
             return program, args
-        if Path(program).name.lower() == "pythonslicer.exe":
+        # PureWindowsPath: parse the program as a Windows path whatever the host flavour (same as Path on Windows).
+        if PureWindowsPath(str(program)).name.lower() == "pythonslicer.exe":
             wrapped = _windows_utf8_python_trampoline_args(list(args))
             if wrapped is not None:
                 return program, wrapped

@@ -262,7 +262,10 @@ class WorkspaceLockAliasingAndFailureTests(unittest.TestCase):
                 "layout = subject_layout(src, output_root=out)\n"
                 "with subject_workspace_lock(layout, subject_id='sub01', run_name='runW'):\n"
                 "    ready.write_text('held', encoding='utf-8')\n"
-                "    deadline = time.monotonic() + 25.0\n"
+                # The stop file ends the hold. The deadline only frees an orphaned holder: it must outlast
+                # 4 sequential contender launches (20 s timeout each). With 25 s the slow 5.10.0 CI runner
+                # passed it before the last contenders ran (UNEXPECTED_SUCCESS, run 46100158222).
+                "    deadline = time.monotonic() + 300.0\n"
                 "    while not stop.exists() and time.monotonic() < deadline:\n"
                 "        time.sleep(0.05)\n"
             )

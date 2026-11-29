@@ -108,14 +108,17 @@ class ComputeTuningTests(unittest.TestCase):
             command = [sys.executable,str(Path(__file__).resolve().parents[2]/'scripts/autotune_batch.py'),
                        '--subject-root',str(root),'--stages','microstructure_dki,microstructure_mkcurve',
                        '--output',str(output),'--max-cpus','1','--cpu-budget','1','--sample-voxels','8']
-            result = subprocess.run(command,capture_output=True,text=True,timeout=120)
+            # Hang guards, not speed limits. The first run starts 8 fresh interpreters (2 stages x (1 warm + 3
+            # repeats)), each about 6 s of imports on an Apple M4 under Rosetta; the macOS CI runner passed 120 s
+            # (run 46100158222), and so did a local run on efficiency cores (taskpolicy -c background).
+            result = subprocess.run(command,capture_output=True,text=True,timeout=600)
             self.assertEqual(result.returncode,0,result.stderr+'\n'+result.stdout)
             profile = json.loads(output.read_text())
             self.assertEqual(len(profile['profiles']),2)
             for row in profile['profiles'].values():
                 self.assertEqual(len(row['measurements']),3)
                 self.assertTrue(all(item['exact'] for item in row['measurements']))
-            result = subprocess.run(command,capture_output=True,text=True,timeout=30)
+            result = subprocess.run(command,capture_output=True,text=True,timeout=120)
             self.assertEqual(result.returncode,0,result.stderr)
             reused = json.loads(output.read_text())
             self.assertEqual(profile['profiles'],reused['profiles'])

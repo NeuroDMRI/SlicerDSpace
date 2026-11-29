@@ -3,7 +3,12 @@
 The fixtures were written by the base commit (3c912ad2, before the source setting existed) with
 ``python Testing/Python/test_b2_bundle_source_default.py --write <dir>``. They hold, for the investigation report's
 truth-table sets (3 ticked sets x 6 tracking sets x 4 bundle sets; 5 tracking x 4 bundle x with/without a WMA input
-file for the command lines):
+file for the command lines).
+
+The routing fixture was rewritten on 29 November 2026 at bf553252 (same command) after 2891b442 made DDSeg, DDParcel
+and DDSurfer require DTI (microstructure). The new fixture equals the 3c912ad2 one except for that change: microstructure
+in the closed targets and variant targets, ``microstructure.dti`` in the plan items, and a "DTI (needed by ...)" part in
+the notice. The argv fixture is unchanged. The fixtures hold:
 
 * the closure (targets, tracking algorithms, requesters, the "Also runs automatically" note),
 * the tracking variants (run name, backend, targets) and the plan item names,

@@ -345,13 +345,17 @@ class CudaSetupSummaryAndCommandTests(unittest.TestCase):
 
         owner = SimpleNamespace(_setup_python_command=lambda _ov=None: ("Slicer.exe", ["--launch", "PythonSlicer"]))
         with tempfile.TemporaryDirectory() as tmp:
-            fake_pp = os.pathsep.join(
+            # Windows drive paths need the Windows separator; with the POSIX ':' the "C:" drives split apart.
+            fake_pp = ";".join(
                 [
                     "C:/Users/demo/AppData/Slicer/Extensions/SlicerDSpace/bundled-python/site-packages",
                     "C:/Users/demo/custom_tools",
                 ]
             )
-            with mock.patch.dict(os.environ, {"PYTHONPATH": fake_pp}, clear=False):
+            with (
+                mock.patch.object(os, "pathsep", ";"),
+                mock.patch.dict(os.environ, {"PYTHONPATH": fake_pp}, clear=False),
+            ):
                 cmds, req_path, receipt_path = build_cuda_pytorch_setup_command(
                     owner,
                     folder=Path(tmp),

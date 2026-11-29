@@ -47,6 +47,7 @@ def _write_fake_command(path: Path, body: str) -> Path:
     from shared.external_process import _default_slicer_python
     python_exec = _default_slicer_python() or Path(sys.executable)
     if sys.platform != "win32":
+        path.parent.mkdir(parents=True, exist_ok=True)  # as write_fake_python_cli does on Windows
         py_file = path.with_name(f"._{path.name}_fake.py")
         py_file.write_text(body, encoding="utf-8")
         path.write_text(f'#!/bin/sh\nexec "{python_exec}" "{py_file}" "$@"\n', encoding="utf-8")
@@ -155,6 +156,13 @@ class DwiPreprocessingPipelineTest(unittest.TestCase):
         patcher = patch("preprocessing.pipeline.generate_brain_mask", side_effect=_fake_pnl_mask)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_fake_command_helper_creates_its_folder(self) -> None:
+        """Run 46100158222: on POSIX the helper wrote '<folder>/._<name>_fake.py' without creating '<folder>', so the
+        mask tests that put PythonSlicer into a new 'slicer bin' folder raised FileNotFoundError."""
+        with tempfile.TemporaryDirectory() as tmp:
+            command = _write_fake_command(Path(tmp) / "new folder" / "tool", "print('fake tool ran')\n")
+            self.assertTrue(command.is_file())
 
     def test_motion_cache_requires_current_gradient_rotation_policy(self):
         from preprocessing.pipeline import DIPY_BVEC_ROTATION_POLICY, preprocessing_gradients_current

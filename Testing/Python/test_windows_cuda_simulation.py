@@ -24,11 +24,15 @@ import subprocess
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
+import importlib.util
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 import xml.etree.ElementTree as ET
 
 import numpy as np
+
+# Run 46100158222: the repo-only CI jobs have no PyTorch; these tests skip there instead of erroring.
+HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -258,6 +262,7 @@ class WindowsPackagingAndDllSimulationTests(unittest.TestCase):
 class ConsumerFP64AndWddmBudgetSimulationTests(unittest.TestCase):
     """Verify consumer 1/64 FP64 detection, WDDM TDR caps, cuDNN benchmark gating, and H100 parity."""
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_consumer_fp64_detection_and_cudnn_benchmark_across_four_profiles(self) -> None:
         from shared import hardware_adapt
 
@@ -271,6 +276,7 @@ class ConsumerFP64AndWddmBudgetSimulationTests(unittest.TestCase):
                 self.assertEqual(hardware_adapt.is_consumer_fp64_cuda_gpu("cuda:0"), expect_consumer)
                 self.assertEqual(hardware_adapt.should_enable_cudnn_benchmark("cuda:0"), expect_cudnn_bench)
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_fp64_tdr_batch_capping_for_consumer_windows_vs_h100_linux(self) -> None:
         from shared import hardware_adapt
 
@@ -390,6 +396,7 @@ class DeepLearningWddmRoutesSimulationTests(unittest.TestCase):
                 predict_subject(cfg)
             self.assertEqual(captured_cmd[captured_cmd.index("--device") + 1], "cpu")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_ddparcel_cpu_accumulation_and_oom_halving_plus_auto_cpu_fallback(self) -> None:
         import torch
         from anatomy.parcellation import DDSurfer_Pred as dd_pred
@@ -454,6 +461,7 @@ class DeepLearningWddmRoutesSimulationTests(unittest.TestCase):
         ):
             dd_pred._forward_fused_logits(model_strict, batch, use_cuda=True, device=fake_cuda, allow_cpu_fallback=False)
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_ddseg_oom_batch_halving_cudnn_guard_and_auto_cpu_fallback(self) -> None:
         import torch
         from anatomy.segmentation.config import DDSegConfig
@@ -558,6 +566,7 @@ class DeepLearningWddmRoutesSimulationTests(unittest.TestCase):
             ):
                 predict_model_space(stacked, cfg_cuda)
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_pnl_native_oom_batch_halving_and_auto_cpu_fallback(self) -> None:
         import torch
         from shared import pnl_mask_native
@@ -635,6 +644,7 @@ class DeepLearningWddmRoutesSimulationTests(unittest.TestCase):
                 allow_cpu_fallback=False,
             )
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_tractcloud_bootstrap_wddm_caps_and_real_oom_fallback(self) -> None:
         import torch
         from tractography.tractcloud import TRACTCLOUD_COMPAT_BOOTSTRAP
@@ -863,6 +873,7 @@ class WmaPreprocessingUkfWindowsSimulationTests(unittest.TestCase):
             self.assertEqual(len(recorded_calls), 1, "Explicit device='cuda' must NOT retry WMA on CPU")
             self.assertEqual(res_cuda.status, "failed")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_preprocessing_mppca_gibbs_oom_and_fsl_eddy_windows_cpu_routing(self) -> None:
         from preprocessing import dipy_accel
         from preprocessing.fsl_runtime import inspect_native_fsl_runtime
@@ -981,6 +992,7 @@ class WmaPreprocessingUkfWindowsSimulationTests(unittest.TestCase):
 class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
     """Exercise FreeWater, NODDI, DKI, MK-Curve, and DTI-det TDR bounds and auto-vs-cuda OOM contracts."""
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_freewater_wls_tdr_cap_and_auto_vs_cuda_oom(self) -> None:
         import torch
         from dipy.core.gradients import gradient_table
@@ -1021,6 +1033,7 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "out of memory"):
                 freewater_wls.wls_batch_fit(model, signals, device="cuda")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_noddi_tdr_cap_and_auto_vs_cuda_oom(self) -> None:
         import torch
         from microstructure import noddi_accel
@@ -1062,6 +1075,7 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
                     device="cuda:0", explicit_cuda=True, nthreads=1,
                 )
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_dki_tdr_cap_and_auto_vs_cuda_oom(self) -> None:
         from microstructure import dki
 
@@ -1073,6 +1087,7 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
             self.assertEqual(dki._resolve_dki_device("cuda:0"), "cpu")
             self.assertEqual(dki._resolve_dki_device("cpu"), "cpu")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_mkcurve_tdr_cap_refinement_bound_and_auto_vs_cuda_oom(self) -> None:
         from microstructure import mkcurve, mkcurve_tensor
 
@@ -1107,6 +1122,7 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
                     (signals.copy(), design, grid, 0.5, "reference", "cuda:0", True)
                 )
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_dti_det_tdr_cap_and_auto_vs_cuda_oom(self) -> None:
         from dipy.core.gradients import gradient_table
         from tractography import dti

@@ -5,12 +5,16 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import importlib.util
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+
+# Run 46100158222: the repo-only CI jobs have no PyTorch; these tests skip there instead of erroring.
+HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 
 
 class MpsAndDeviceWiringTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_ddparcel_decoder_scatter_unpool_matches_maxunpool2d_bit_exact(self) -> None:
         import torch
         import torch.nn as nn

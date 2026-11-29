@@ -14,11 +14,15 @@ import subprocess
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
+import importlib.util
 import unittest
 from unittest.mock import patch
 
 import nibabel as nib
 import numpy as np
+
+# Run 46100158222: the repo-only CI jobs have no PyTorch; these tests skip there instead of erroring.
+HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +88,7 @@ class MKCurveLateOomImmutabilityAndProvenanceTests(unittest.TestCase):
 
         return FakeCudaFitter, fit_calls
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_late_cuda_oom_preserves_original_mk_and_reports_cpu_device(self) -> None:
         from microstructure import mkcurve, mkcurve_tensor
 
@@ -171,6 +176,7 @@ class MKCurveLateOomImmutabilityAndProvenanceTests(unittest.TestCase):
             )
             self.assertEqual(oom_rec2["settings"]["device"], "cpu")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_late_cuda_oom_chunk_halving_preserves_original_b0_and_caller_buffer(self) -> None:
         import torch
         from microstructure import mkcurve, mkcurve_tensor
@@ -530,6 +536,7 @@ class NoddiAndDdsegFallbackProvenanceAndTdrTests(unittest.TestCase):
             icvf=icvf, kappa=kappa, dwi_idx=dwi_idx, lambda1=0.5, lambda2=0.001, ndirs=ndirs,
         )
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_noddi_init_oom_records_cpu_device_in_exec_meta_and_config_pickle(self) -> None:
         import torch
         from microstructure import noddi_accel
@@ -625,6 +632,7 @@ class NoddiAndDdsegFallbackProvenanceAndTdrTests(unittest.TestCase):
             self.assertEqual(saved_cfg["device"], "cpu")
             self.assertEqual(saved_cfg["fallback_from"], "cuda:0")
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_noddi_wddm_tdr_timeout_auto_fallback_vs_explicit_cuda_error(self) -> None:
         import torch
         from microstructure import noddi_accel
@@ -675,6 +683,7 @@ class NoddiAndDdsegFallbackProvenanceAndTdrTests(unittest.TestCase):
                         nthreads=1,
                     )
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_noddi_chunk_level_oom_fallback_records_cpu_device(self) -> None:
         import torch
         from microstructure import noddi_accel
@@ -729,6 +738,7 @@ class NoddiAndDdsegFallbackProvenanceAndTdrTests(unittest.TestCase):
         self.assertEqual(exec_info["cpu_fallback_voxels"], len(prob["y"]))
         self.assertTrue(any("falling back to cpu" in m.lower() for m in logs), logs)
 
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_ddseg_cpu_fallback_records_cpu_device_in_ddseg_qc_json(self) -> None:
         from anatomy.segmentation.config import DDSegConfig
         from anatomy.segmentation import pipeline as ddseg_pipeline

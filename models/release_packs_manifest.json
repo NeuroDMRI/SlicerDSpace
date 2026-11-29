@@ -263,8 +263,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-Windows-x64.zip",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-Windows-x64.zip",
-      "size_bytes": 370701241,
-      "sha256": "110db2d7dbbd3c8c37e4d8089e33a840ff752d98e768f47a0d16c28ad71f97bf",
+      "size_bytes": 370703266,
+      "sha256": "e32bef4dc7d352bf2e3f9208b2cd3b9b08eee96409bc89bcf3a1fc3ccde72988",
       "published": true,
       "parts": []
     },
@@ -274,8 +274,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-Linux-x64.tar.gz",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-Linux-x64.tar.gz",
-      "size_bytes": 519250668,
-      "sha256": "3b803559e6e79b0db6ab8c9302fddf002cf1f87566bac2c137270118a6e746e2",
+      "size_bytes": 519252919,
+      "sha256": "730455ecc0351f249609c6b858343c583f9b396e4bf3352549de6ae4d589e52d",
       "published": true,
       "parts": []
     },
@@ -285,8 +285,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-macOS-arm64.tar.gz",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-macOS-arm64.tar.gz",
-      "size_bytes": 748819069,
-      "sha256": "f40cb9c6ec46721a7c61e2d32566355f11729f0e024758f3c244deb8133ff223",
+      "size_bytes": 748824448,
+      "sha256": "1726b2adf7dd58dfb69569dd0ac2d7d432ecd3759d4a1d29b2744184af4671f4",
       "published": true,
       "parts": []
     }

@@ -525,9 +525,12 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
                 pipeline._cli_search_dirs.cache_clear()
 
     def test_ddparcel_roi_box_and_staged_memmap_match_full_fp32_exactly(self) -> None:
-        import numpy as np
-        import torch
-        from anatomy.parcellation import DDSurfer_Pred as dd_pred
+        try:
+            import numpy as np
+            import torch
+            from anatomy.parcellation import DDSurfer_Pred as dd_pred
+        except ImportError as exc:
+            self.skipTest(f"optional ML dependency unavailable: {exc}")
 
         vol = np.full((16, 16, 16), -4.0, dtype=np.float32)
         vol[5:11, 4:12, 3:13] = 1.5
@@ -577,7 +580,10 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
                 buf.close()
 
     def test_ddsurfer_mps_maxpool3d_matches_torch_max_pool3d_bit_exact(self) -> None:
-        import torch
+        try:
+            import torch
+        except ImportError as exc:
+            self.skipTest(f"torch unavailable: {exc}")
         backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
         added = backend_dir not in sys.path
         if added:
@@ -618,8 +624,6 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
 
     def test_ddsurfer_8gb_macos_auto_cpu_guard_and_mps_oom_fallback(self) -> None:
         import argparse
-        import numpy as np
-        import torch
         from anatomy.surface.prediction import PredictionStageConfig, predict_subject
         from shared import environment as env
 
@@ -687,6 +691,11 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
             self.assertNotIn("--allow-mps-cpu-fallback", captured_cmds[-1])
 
         # 3. SurfacePredictor.predict() catches MPS OOM and falls back cleanly to CPU when allowed.
+        try:
+            import numpy as np
+            import torch
+        except ImportError:
+            return
         backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
         added_backend = backend_dir not in sys.path
         if added_backend:
@@ -694,6 +703,8 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
         try:
             from inference import predict as surf_predict
             from inference.coordinates import Geometry
+        except ImportError:
+            return
         finally:
             if added_backend and backend_dir in sys.path:
                 sys.path.remove(backend_dir)

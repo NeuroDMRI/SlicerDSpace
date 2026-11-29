@@ -169,11 +169,17 @@ jobs:
         shell: bash
         env:
           PYTHONPATH: ".:Testing/Python"
+          SLICERDSPACE_MODULE_DIR: ${{ steps.install.outputs.module_dir }}
         run: |
-          python3 -m unittest discover -s Testing/Python -p "test_macos_arm64_python_runtime.py" -v
-          python3 -m unittest discover -s Testing/Python -p "test_component_updater.py" -v
-          python3 -m unittest discover -s Testing/Python -p "test_code_updater.py" -v
-          python3 -m unittest discover -s Testing/Python -p "test_external_process.py" -v
+          PY_EXE=$(find "$(dirname "$(dirname "$(dirname "$SLICERDSPACE_MODULE_DIR")")")" -maxdepth 4 -path "*/python-darwin-arm64/bin/python3" | head -n 1)
+          if [ -z "$PY_EXE" ] || [ ! -x "$PY_EXE" ]; then
+            PY_EXE="python3"
+          fi
+          echo "Running unit tests with: $PY_EXE"
+          "$PY_EXE" -m unittest discover -s Testing/Python -p "test_macos_arm64_python_runtime.py" -v
+          "$PY_EXE" -m unittest discover -s Testing/Python -p "test_component_updater.py" -v
+          "$PY_EXE" -m unittest discover -s Testing/Python -p "test_code_updater.py" -v
+          "$PY_EXE" -m unittest discover -s Testing/Python -p "test_external_process.py" -v
 
       - uses: actions/upload-artifact@v4
         if: always()

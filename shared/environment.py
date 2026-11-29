@@ -2648,6 +2648,7 @@ def resolve_auto_torch_device(
 
 
 SURFACE_MIN_FREE_GPU_GIB = 7.0  # LE-3 / CUDA-7: matches ddsurfer_backend predict.py lazy single-surface CUDA minimum (5.5 + 1.5 GiB)
+SURFACE_MIN_MPS_TOTAL_RAM_GIB = 12.0  # 3D TANet peaks ~5.4 GiB Metal driver RAM; keep 8 GiB Macs on CPU for DDSurfer while 2D models use MPS
 _CUDA_FREE_CACHE: dict[tuple[Any, ...], tuple[float, Optional[float]]] = {}
 _AUTO_TORCH_DEVICE_CACHE: dict[tuple[Any, ...], tuple[float, str]] = {}
 _CUDA_FREE_CACHE_SECONDS = 60.0
@@ -2800,9 +2801,39 @@ def surface_gpu_memory_decision(
     normalized = (device or "auto").strip().lower()
     explicit = normalized == "cuda" or normalized.startswith("cuda:")
     if normalized in {"", "auto"}:
-        if _is_macos():
-            return "ok", ""  # no CUDA on macOS
         target_dev = str(resolved_device or "").strip().lower()
+        if _is_macos() or target_dev == "mps":
+            if target_dev == "cpu":
+                return "ok", ""
+            mps_candidate = target_dev == "mps"
+            if not mps_candidate and _is_macos() and not target_dev:
+                try:
+                    from shared.macos_python_runtime import auto_mps_allowed, is_macos_arm64_host
+
+                    mps_candidate = bool(is_macos_arm64_host() and auto_mps_allowed(python_executable))
+                except Exception:
+                    mps_candidate = False
+            if not mps_candidate:
+                return "ok", ""
+            cap = _global_vram_cap_gib()
+            if cap is not None and cap < SURFACE_MIN_FREE_GPU_GIB:
+                return "cpu", (
+                    f"DDSurfer needs at least {SURFACE_MIN_FREE_GPU_GIB:g} GiB GPU memory budget "
+                    f"but SLICERDSPACE_MAX_VRAM_GIB={cap:g} GiB; the surface stage runs on CPU."
+                )
+            try:
+                from shared.hardware_adapt import host_total_ram_gib
+
+                total_ram = host_total_ram_gib(respect_env_cap=False)
+            except Exception:
+                total_ram = None
+            if total_ram is not None and total_ram < SURFACE_MIN_MPS_TOTAL_RAM_GIB:
+                return "cpu", (
+                    f"DDSurfer 3D surface prediction on Apple Metal (MPS) requires at least "
+                    f"{SURFACE_MIN_MPS_TOTAL_RAM_GIB:g} GiB unified memory (found {total_ram:.1f} GiB total RAM); "
+                    "the surface stage runs on CPU while 2D models continue to use MPS."
+                )
+            return "ok", ""
         if not target_dev:
             target_dev = _resolve_surface_auto_cuda_device(python_executable, cached_only=cached_only)
         if target_dev == "cuda":

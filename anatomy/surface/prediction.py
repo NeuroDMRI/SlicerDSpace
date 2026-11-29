@@ -22,6 +22,7 @@ class PredictionStageConfig:
     python_bin: Optional[Path] = None
     cpu_threads: int = 4
     max_gpu_gib: float = 24.
+    allow_mps_cpu_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -47,12 +48,15 @@ def predict_subject(config):
     requested = str(config.device or 'auto').strip().lower()
     surface_py = Path(python_executable(config.python_bin))
     resolved = resolve_auto_torch_device(config.device, surface_py)
-    if requested in {'', 'auto'} and resolved.startswith('cuda'):
+    if requested in {'', 'auto'} and resolved.startswith(('cuda', 'mps')):
         gpu_action, _ = surface_gpu_memory_decision('auto', surface_py, resolved_device=resolved)
         if gpu_action == 'cpu':
             resolved = 'cpu'
+    allow_mps_fallback = bool(
+        config.allow_mps_cpu_fallback or (requested in {'', 'auto'} and resolved.startswith('mps'))
+    )
     effective_max_gpu = effective_surface_max_gpu_gib(config.max_gpu_gib)
-    config = replace(config, device=resolved, max_gpu_gib=effective_max_gpu)
+    config = replace(config, device=resolved, max_gpu_gib=effective_max_gpu, allow_mps_cpu_fallback=allow_mps_fallback)
     command = [BACKEND_ROOT / 'DDSurfer_predict.py', '--subjects', config.subject_id,
         '--surf_hemi', config.hemisphere, '--predict_mode', config.predict_mode,
         '--device', config.device, '--precision', config.precision,
@@ -60,6 +64,8 @@ def predict_subject(config):
         '--input_root', config.input_root, '--output_dir', config.output_root,
         '--checkpoint_root', config.checkpoint_root, '--template_dir', config.template_dir,
         '--step_size', config.step_size, '--n_svf', config.n_svf, '--n_res', config.n_res]
+    if allow_mps_fallback and resolved.startswith('mps'):
+        command.append('--allow-mps-cpu-fallback')
     run_backend(command, python_bin=config.python_bin)
     directory = config.output_root / 'mni' / config.subject_id
     wm = directory / f'{config.subject_id}_predicted_wm_surface_{config.hemisphere}.obj'

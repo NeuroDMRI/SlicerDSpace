@@ -222,7 +222,16 @@ def _execution_device_note(requested, resolved_device, devices):
     return f'[DDSurfer] Requested {requested}; resolved {resolved_device} (volume network on {vf_device}: {reason})'
 
 
-def _run_registered(config, resources, output_dir, subject_dir, *, native_dti_dir=None, native_mask_path=None):
+def _run_registered(
+    config,
+    resources,
+    output_dir,
+    subject_dir,
+    *,
+    native_dti_dir=None,
+    native_mask_path=None,
+    allow_mps_cpu_fallback: bool = False,
+):
     from .preprocessing import SubjectPreprocessingConfig, preprocess_subject
     from .prediction import PredictionStageConfig, predict_subject
     metrics = {name: subject_dir / f'{config.subject_id}-dti-{name}-Reg.nii.gz' for name in
@@ -250,7 +259,8 @@ def _run_registered(config, resources, output_dir, subject_dir, *, native_dti_di
             config.device, 0.02, 2, 3, Path(resources['template_dir']), Path(resources['checkpoint_root']),
             prepared.preprocessed_dir.parent, output_dir / 'pred_results_SlicerDSpace',
             precision=config.precision, python_bin=config.python_bin,
-            cpu_threads=hemi_threads, max_gpu_gib=config.max_gpu_gib))
+            cpu_threads=hemi_threads, max_gpu_gib=config.max_gpu_gib,
+            allow_mps_cpu_fallback=allow_mps_cpu_fallback))
         hemi_recs = []
         for mesh in (predicted.wm_mesh_path, predicted.pial_mesh_path):  # read before cleanup deletes them (F1)
             try:
@@ -345,7 +355,7 @@ def _surface_outputs_match(recorded_outputs, required_paths: list[Path]) -> bool
     return True
 
 
-def _run_shared_raw(config, resources, output_dir, manifest, previous, log):
+def _run_shared_raw(config, resources, output_dir, manifest, previous, log, *, allow_mps_cpu_fallback: bool = False):
     raw, registered = prepare_shared_registered_bundle(config, resources, log)
     paths = [getattr(registered, name) for name in registered.__dataclass_fields__
              if name.endswith('_path')]
@@ -409,6 +419,7 @@ def _run_shared_raw(config, resources, output_dir, manifest, previous, log):
             config, resources, output_dir, registered.bundle_dir,
             native_dti_dir=native_bundle_dir,
             native_mask_path=native_mask,
+            allow_mps_cpu_fallback=allow_mps_cpu_fallback,
         )
         if isinstance(devices, dict):
             manifest['execution_devices'] = devices
@@ -498,7 +509,7 @@ def run_surface(config: SurfaceConfig, *, log: Optional[Callable[[str], None]] =
             requested_surface_device = str(config.device or 'auto').strip().lower()
             surface_py = Path(python_executable(config.python_bin))
             resolved_surface_device = resolve_auto_torch_device(config.device, surface_py)
-            if requested_surface_device in {'', 'auto'} and resolved_surface_device.startswith('cuda'):
+            if requested_surface_device in {'', 'auto'} and resolved_surface_device.startswith(('cuda', 'mps')):
                 gpu_action, gpu_note = surface_gpu_memory_decision(
                     'auto', surface_py, resolved_device=resolved_surface_device
                 )
@@ -507,6 +518,9 @@ def run_surface(config: SurfaceConfig, *, log: Optional[Callable[[str], None]] =
                     manifest['gpu_memory_fallback_note'] = gpu_note
                     if log:
                         log(f'[DDSurfer] {gpu_note}')
+            allow_mps_cpu_fallback = bool(
+                requested_surface_device in {'', 'auto'} and resolved_surface_device.startswith('mps')
+            )
             effective_max_gpu = effective_surface_max_gpu_gib(config.max_gpu_gib)
             config = replace(config, device=resolved_surface_device, max_gpu_gib=effective_max_gpu)
             manifest['resolved_device'] = config.device
@@ -529,7 +543,17 @@ def run_surface(config: SurfaceConfig, *, log: Optional[Callable[[str], None]] =
             reused_shared_raw = False
             if (config.reuse_shared_preprocessing and not config.auto_mask
                     and (config.input_bundle is not None or inspected['mode'] == 'subject_root')):
-                reused_shared_raw = bool(_run_shared_raw(config, resources, output_dir, manifest, previous, log))
+                reused_shared_raw = bool(
+                    _run_shared_raw(
+                        config,
+                        resources,
+                        output_dir,
+                        manifest,
+                        previous,
+                        log,
+                        allow_mps_cpu_fallback=allow_mps_cpu_fallback,
+                    )
+                )
             elif config.input_bundle is not None or inspected['mode'] == 'subject_root':
                 manifest['input_mode'] = 'raw'
                 if config.auto_mask:
@@ -546,6 +570,8 @@ def run_surface(config: SurfaceConfig, *, log: Optional[Callable[[str], None]] =
                     # Supply the native mask explicitly, bypassing the pinned
                     # upstream helper's independent CPU-only default.
                 command, env = _raw_command(config, resources, output_dir)
+                if allow_mps_cpu_fallback:
+                    env['SLICERDSPACE_DDSURFER_ALLOW_MPS_CPU_FALLBACK'] = '1'
                 run_backend(command, python_bin=config.python_bin, env=env, log=log,
                             log_path=output_dir / 'backend.log')
                 upstream = output_dir / 'upstream' / config.subject_id
@@ -572,7 +598,13 @@ def run_surface(config: SurfaceConfig, *, log: Optional[Callable[[str], None]] =
                 paths += [Path(resources['template_dir']) / resources['model_config']['templates'][hemi]['file']
                           for hemi in ('left', 'right')]
                 manifest['input_sha256'] = {str(p.resolve()): sha256(p) for p in paths}
-                devices = _run_registered(config, resources, output_dir, Path(inspected['subject_dir']))
+                devices = _run_registered(
+                    config,
+                    resources,
+                    output_dir,
+                    Path(inspected['subject_dir']),
+                    allow_mps_cpu_fallback=allow_mps_cpu_fallback,
+                )
                 if isinstance(devices, dict):
                     manifest['execution_devices'] = devices
             else:

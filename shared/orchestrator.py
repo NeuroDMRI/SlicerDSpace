@@ -3215,8 +3215,11 @@ _DISK_FACTOR_BY_TARGET = {
 }
 _STREAMLINE_EXPORT_BYTES = 2048  # one streamline of about 150 points in one export format
 _STREAMLINE_EXPORTS = 3  # tck, trk and vtk
-_DDPARCEL_RECOMMENDED_RAM_GIB = 5.5
-_DDPARCEL_CRITICAL_RAM_GIB = 2.5
+# Foreground-ROI FP32 probability accumulation shrinks DDParcel's buffer from 5.125 GiB to ~1.25 GiB
+# (with sequential-slab disk memmap fallback on tight hosts), so 3.0 GiB recommended / 1.5 GiB critical
+# accurately reflects real working-set needs and avoids false warnings on 16 GiB Macs/PCs.
+_DDPARCEL_RECOMMENDED_RAM_GIB = 3.0
+_DDPARCEL_CRITICAL_RAM_GIB = 1.5
 
 
 def _probe_dwi_uncompressed_bytes_and_odd_axes(dwi: Path) -> tuple[Optional[int], int]:

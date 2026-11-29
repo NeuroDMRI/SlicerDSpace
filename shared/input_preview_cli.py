@@ -30,6 +30,7 @@ from shared.input_preview import (
     B0_THRESHOLD,
     PreviewError,
     PreviewSource,
+    check_preview_dependencies,
     estimate_full_dwi_bytes,
     full_dwi_limit_bytes,
     gradient_table_unusable,
@@ -103,6 +104,7 @@ def run_request(request: Mapping[str, Any], result_path: Path, *, handoff_timeou
     try:
         if not Path(source.dwi).is_file():
             raise PreviewError("missing")
+        check_preview_dependencies(source)
         limit = full_dwi_limit_bytes() if limit_raw is None else int(limit_raw)
         estimated = estimate_full_dwi_bytes(source)
         if gradient_table_unusable(source):

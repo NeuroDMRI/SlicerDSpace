@@ -579,9 +579,14 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
     def test_ddsurfer_mps_maxpool3d_matches_torch_max_pool3d_bit_exact(self) -> None:
         import torch
         backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
-        if backend_dir not in sys.path:
-            sys.path.insert(0, backend_dir)
-        from model.ddsurfer import VelocityFieldNet
+        added = backend_dir not in sys.path
+        if added:
+            sys.path.append(backend_dir)
+        try:
+            from model.ddsurfer import VelocityFieldNet
+        finally:
+            if added and backend_dir in sys.path:
+                sys.path.remove(backend_dir)
 
         net = VelocityFieldNet(
             input_channel=5, dims=(8, 16, 24, 32, 48), depths=(1, 1, 1, 1, 1),
@@ -596,6 +601,172 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
         if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
             got_mps = net._maxpool3d(x.to("mps")).cpu()
             self.assertTrue(torch.equal(got_mps, expected))
+
+    def test_preview_and_prepare_inputs_route_to_arm64_and_respect_explicit_user_python(self) -> None:
+        mw_src = (REPO_ROOT / "shared" / "module_widget.py").read_text(encoding="utf-8")
+        # Both _on_input_preview_clicked and _on_prepare_inputs_clicked route via resolve_macos_arm64_worker_launch
+        # and guard against overriding explicit_user_python.
+        preview_block = mw_src[mw_src.index("def _on_input_preview_clicked") : mw_src.index("def _on_prepare_inputs_clicked")]
+        prepare_block = mw_src[mw_src.index("def _on_prepare_inputs_clicked") : mw_src.index("def _startBackgroundPipeline")]
+        self.assertIn("resolve_macos_arm64_worker_launch", preview_block)
+        self.assertIn("macos_arm64_worker_environment", preview_block)
+        self.assertIn("explicit_user_python", preview_block)
+        self.assertIn("if preview_arm64_python is None:", preview_block)
+        self.assertIn("resolve_macos_arm64_worker_launch", prepare_block)
+        self.assertIn("macos_arm64_worker_environment", prepare_block)
+        self.assertIn("explicit_user_python", prepare_block)
+
+    def test_ddsurfer_8gb_macos_auto_cpu_guard_and_mps_oom_fallback(self) -> None:
+        import argparse
+        import numpy as np
+        import torch
+        from anatomy.surface.prediction import PredictionStageConfig, predict_subject
+        from shared import environment as env
+
+        # 1. surface_gpu_memory_decision: 8 GiB Mac auto -> cpu; 16 GiB Mac auto -> ok; explicit mps -> ok.
+        with patch.object(env, "_is_macos", return_value=True), \
+             patch.object(env, "_global_vram_cap_gib", return_value=None), \
+             patch("shared.hardware_adapt.host_total_ram_gib", return_value=8.0):
+            action_8, note_8 = env.surface_gpu_memory_decision("auto", resolved_device="mps")
+            self.assertEqual(action_8, "cpu")
+            self.assertIn("12 GiB", note_8)
+            action_explicit, _ = env.surface_gpu_memory_decision("mps", resolved_device="mps")
+            self.assertEqual(action_explicit, "ok")
+
+        with patch.object(env, "_is_macos", return_value=True), \
+             patch.object(env, "_global_vram_cap_gib", return_value=None), \
+             patch("shared.hardware_adapt.host_total_ram_gib", return_value=16.0):
+            action_16, note_16 = env.surface_gpu_memory_decision("auto", resolved_device="mps")
+            self.assertEqual(action_16, "ok")
+            self.assertEqual(note_16, "")
+
+        # 2. predict_subject CLI routing: 8 GiB auto -> cpu; 16 GiB auto -> mps + --allow-mps-cpu-fallback; explicit mps -> no fallback flag.
+        captured_cmds: list[list[str]] = []
+
+        def _fake_run_backend(cmd, **kwargs):
+            captured_cmds.append([str(c) for c in cmd])
+
+        with tempfile.TemporaryDirectory() as td:
+            base_cfg = PredictionStageConfig(
+                subject_id="sub1",
+                hemisphere="left",
+                predict_mode="all",
+                device="auto",
+                step_size=0.02,
+                n_svf=2,
+                n_res=3,
+                template_dir=Path(td),
+                checkpoint_root=Path(td),
+                input_root=Path(td),
+                output_root=Path(td),
+                python_bin=Path(sys.executable),
+            )
+            with patch("anatomy.surface.prediction.run_backend", side_effect=_fake_run_backend), \
+                 patch("shared.environment.resolve_auto_torch_device", return_value="mps"), \
+                 patch.object(env, "_is_macos", return_value=True), \
+                 patch.object(env, "_global_vram_cap_gib", return_value=None), \
+                 patch("shared.hardware_adapt.host_total_ram_gib", return_value=8.0):
+                predict_subject(base_cfg)
+            self.assertEqual(captured_cmds[-1][captured_cmds[-1].index("--device") + 1], "cpu")
+            self.assertNotIn("--allow-mps-cpu-fallback", captured_cmds[-1])
+
+            with patch("anatomy.surface.prediction.run_backend", side_effect=_fake_run_backend), \
+                 patch("shared.environment.resolve_auto_torch_device", return_value="mps"), \
+                 patch.object(env, "_is_macos", return_value=True), \
+                 patch.object(env, "_global_vram_cap_gib", return_value=None), \
+                 patch("shared.hardware_adapt.host_total_ram_gib", return_value=16.0):
+                predict_subject(base_cfg)
+            self.assertEqual(captured_cmds[-1][captured_cmds[-1].index("--device") + 1], "mps")
+            self.assertIn("--allow-mps-cpu-fallback", captured_cmds[-1])
+
+            explicit_cfg = PredictionStageConfig(**{**base_cfg.__dict__, "device": "mps"})
+            with patch("anatomy.surface.prediction.run_backend", side_effect=_fake_run_backend), \
+                 patch("shared.environment.resolve_auto_torch_device", return_value="mps"):
+                predict_subject(explicit_cfg)
+            self.assertEqual(captured_cmds[-1][captured_cmds[-1].index("--device") + 1], "mps")
+            self.assertNotIn("--allow-mps-cpu-fallback", captured_cmds[-1])
+
+        # 3. SurfacePredictor.predict() catches MPS OOM and falls back cleanly to CPU when allowed.
+        backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
+        added_backend = backend_dir not in sys.path
+        if added_backend:
+            sys.path.append(backend_dir)
+        try:
+            from inference import predict as surf_predict
+            from inference.coordinates import Geometry
+        finally:
+            if added_backend and backend_dir in sys.path:
+                sys.path.remove(backend_dir)
+
+        class _OomModel(torch.nn.Module):
+            execution_devices = {"vf_net": "mps", "att_net": "mps"}
+
+            def forward(self, vertices, volumes):
+                raise RuntimeError("MPS backend out of memory (MPS allocated: 6.10 GB)")
+
+        class _CpuFallbackModel(torch.nn.Module):
+            execution_devices = {"vf_net": "cpu", "att_net": "cpu"}
+
+            def forward(self, vertices, volumes):
+                return vertices + 0.25
+
+        with tempfile.TemporaryDirectory() as td:
+            pred = surf_predict.SurfacePredictor.__new__(surf_predict.SurfacePredictor)
+            pred.device = type("FakeDev", (), {"type": "mps"})()
+            pred.precision = "fp32"
+            pred._lazy_models = True
+            pred._lazy_mps_models = True
+            pred._allow_mps_cpu_fallback = True
+            pred.checkpoint_dir = Path(td)
+            pred.architecture = {}
+            affine = np.eye(4)
+            affine[:3, 3] = [-88.3, -129.0, -69.0]
+            pred.geometry = Geometry(affine, (176, 224, 176), "left")
+            pred.vertices = np.array([[10.0, 20.0, 30.0], [11.0, 20.0, 30.0], [10.0, 21.0, 30.0]], np.float32)
+            pred.faces = np.array([[0, 1, 2]], np.int64)
+            pred.args = argparse.Namespace(output_dir=Path(td), surf_hemi="left", save_debug=False, allow_mps_cpu_fallback=True)
+            entry = dict(postprocess_iters=0, checkpoint_file="dummy.pt", sha256="a" * 64, template_output_sha256="b" * 64)
+            pred.entries = {"white": dict(entry)}
+            pred.models = {"white": _OomModel()}
+            pred.load_volumes = lambda folder, volume_cache=None: torch.zeros(1, 5, 2, 2, 2)
+
+            orig_to = torch.Tensor.to
+
+            def _safe_to(tensor, *a, **kw):
+                if a and getattr(a[0], "type", None) == "mps":
+                    return tensor
+                return orig_to(tensor, *a, **kw)
+
+            with patch.object(torch.Tensor, "to", _safe_to), \
+                 patch.object(surf_predict, "load_model", return_value=_CpuFallbackModel()), \
+                 patch.object(surf_predict, "_clear_mps_memory"):
+                pred.predict(Path(td) / "sub1")
+
+            self.assertEqual(pred.device.type, "cpu")
+            out_json = Path(td) / "mni" / "sub1" / "sub1_predicted_wm_surface_left.json"
+            self.assertTrue(out_json.is_file())
+            meta = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(meta.get("execution_devices"), {"vf_net": "cpu", "att_net": "cpu"})
+
+    def test_ddparcel_ram_thresholds_do_not_false_warn_on_16gb_mac(self) -> None:
+        from shared import orchestrator as orch
+
+        GIB = 1024 ** 3
+        self.assertLessEqual(orch._DDPARCEL_RECOMMENDED_RAM_GIB, 3.0)
+        self.assertLessEqual(orch._DDPARCEL_CRITICAL_RAM_GIB, 1.5)
+        with patch("shared.hardware_adapt.query_host_memory_snapshot", return_value={"available_ram_gib": 4.8, "effective_available_ram_gib": 4.8}), \
+             patch("shared.platform_info.available_host_ram_bytes", return_value=int(4.8 * GIB)):
+            level, msg = orch._ddparcel_host_memory_preflight()
+            self.assertEqual((level, msg), ("ok", ""))
+        with patch("shared.hardware_adapt.query_host_memory_snapshot", return_value={"available_ram_gib": 2.4, "effective_available_ram_gib": 2.4}), \
+             patch("shared.platform_info.available_host_ram_bytes", return_value=int(2.4 * GIB)):
+            level, msg = orch._ddparcel_host_memory_preflight()
+            self.assertEqual(level, "warn")
+            self.assertIn("3.0 GiB", msg)
+        with patch("shared.hardware_adapt.query_host_memory_snapshot", return_value={"available_ram_gib": 1.2, "effective_available_ram_gib": 1.2}), \
+             patch("shared.platform_info.available_host_ram_bytes", return_value=int(1.2 * GIB)):
+            level, msg = orch._ddparcel_host_memory_preflight()
+            self.assertEqual(level, "critical")
 
 
 if __name__ == "__main__":

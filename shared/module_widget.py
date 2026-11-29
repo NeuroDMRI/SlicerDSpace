@@ -2018,9 +2018,25 @@ class SharedWidgetMixin:
         if self._input_preview_is_batch():
             return  # b2 inputs-help item 3: Batch mode (and the cohort experiment scope, W2) has no input preview
         zh = str(getattr(self, "_onboardingLanguage", "en")).startswith("zh")
+        launcher = str(self._slicer_launcher_program() or "").strip() if hasattr(self, "_slicer_launcher_program") else ""
+        use_qprocess = bool(launcher) and hasattr(qt, "QProcess")
+        dep_kwargs = self._environment_dependency_path_kwargs() if hasattr(self, "_environment_dependency_path_kwargs") else {}
+        explicit_user_python = bool(
+            (dep_kwargs or {}).get("python_executable")
+            or str((dep_kwargs or {}).get("python_environment") or "").strip()
+        )
+        preview_arm64_python = None
+        if use_qprocess and not explicit_user_python:
+            try:
+                from shared.macos_python_runtime import resolve_macos_arm64_python
+
+                preview_arm64_python = resolve_macos_arm64_python(module_root=Path(__file__).resolve().parents[1])
+            except Exception:
+                preview_arm64_python = None
         try:
             source = self._resolve_input_preview_source()
-            input_preview.check_preview_dependencies(source)
+            if preview_arm64_python is None:
+                input_preview.check_preview_dependencies(source)
         except PreviewError as exc:
             self._input_preview_failed(exc.text(zh), key=self._input_preview_key(None))
             return
@@ -2135,8 +2151,6 @@ class SharedWidgetMixin:
                     except Exception:
                         pass
 
-        launcher = str(self._slicer_launcher_program() or "").strip() if hasattr(self, "_slicer_launcher_program") else ""
-        use_qprocess = bool(launcher) and hasattr(qt, "QProcess")
         if use_qprocess:
             from shared.input_preview_cli import READY_SENTINEL
 
@@ -2169,15 +2183,53 @@ class SharedWidgetMixin:
                 "--result",
                 str(result_path),
             ]
+            launch_program = launcher
+            launch_args = list(args)
+            used_macos_arm64 = False
+            if not explicit_user_python:
+                try:
+                    from shared.macos_python_runtime import (
+                        macos_arm64_worker_environment,
+                        resolve_macos_arm64_worker_launch,
+                    )
+
+                    launch_program, launch_args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                        launcher,
+                        args,
+                        module_root=Path(__file__).resolve().parents[1],
+                    )
+                except Exception:
+                    used_macos_arm64 = False
+            if not used_macos_arm64:
+                from shared.external_process import normalize_slicer_python_launch
+
+                try:
+                    launch_program, launch_args = normalize_slicer_python_launch(launcher, args)
+                except Exception as exc:
+                    self._cleanup_input_preview_process(terminate=False)
+                    apply_prepared(None, PreviewError("bad_data", f"Could not launch input preview worker ({exc})."))
+                    return
             process = qt.QProcess(getattr(self, "parent", None))
             if hasattr(process, "setWorkingDirectory"):
                 process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
             if hasattr(qt.QProcess, "MergedChannels") and hasattr(process, "setProcessChannelMode"):
                 process.setProcessChannelMode(qt.QProcess.MergedChannels)
             if hasattr(qt, "QProcessEnvironment") and hasattr(process, "setProcessEnvironment"):
-                env = qt.QProcessEnvironment.systemEnvironment()
-                for env_k, env_v in background_process_env_overrides().items():
-                    env.insert(env_k, env_v)
+                if used_macos_arm64:
+                    env = qt.QProcessEnvironment()
+                    slicer_home_val = str(getattr(getattr(slicer, "app", None), "slicerHome", "") or "").strip() or None
+                    arm64_env = macos_arm64_worker_environment(
+                        background_process_env_overrides(),
+                        python_executable=launch_program,
+                        slicer_home=slicer_home_val,
+                        slicer_executable=launcher if Path(launcher).is_file() else None,
+                    )
+                    for env_k, env_v in arm64_env.items():
+                        env.insert(env_k, env_v)
+                else:
+                    env = qt.QProcessEnvironment.systemEnvironment()
+                    for env_k, env_v in background_process_env_overrides().items():
+                        env.insert(env_k, env_v)
                 process.setProcessEnvironment(env)
             self._inputPreviewProcess = process
             self._inputPreviewTempDir = tmp_dir
@@ -2271,14 +2323,6 @@ class SharedWidgetMixin:
                     return
                 _consume_result(exit_code=-1)
 
-            from shared.external_process import normalize_slicer_python_launch
-
-            try:
-                launch_program, launch_args = normalize_slicer_python_launch(launcher, args)
-            except Exception as exc:
-                self._cleanup_input_preview_process(terminate=False)
-                apply_prepared(None, PreviewError("bad_data", f"Could not launch input preview worker ({exc})."))
-                return
             process.connect("readyReadStandardOutput()", _on_ready_read)
             process.connect("finished(int,QProcess::ExitStatus)", _on_finished)
             process.connect("errorOccurred(QProcess::ProcessError)", _on_error)
@@ -2826,16 +2870,50 @@ class SharedWidgetMixin:
                 "--result",
                 str(result_path),
             ]
-            program, launch_args, grouped = grouped_launch_command(launcher, args)
+            worker_program = launcher
+            worker_args = list(args)
+            used_macos_arm64 = False
+            dep_kwargs = self._environment_dependency_path_kwargs() if hasattr(self, "_environment_dependency_path_kwargs") else {}
+            explicit_user_python = bool(
+                (dep_kwargs or {}).get("python_executable")
+                or str((dep_kwargs or {}).get("python_environment") or "").strip()
+            )
+            if not explicit_user_python:
+                try:
+                    from shared.macos_python_runtime import (
+                        macos_arm64_worker_environment,
+                        resolve_macos_arm64_worker_launch,
+                    )
+
+                    worker_program, worker_args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                        launcher,
+                        args,
+                        module_root=Path(__file__).resolve().parents[1],
+                    )
+                except Exception:
+                    used_macos_arm64 = False
+            program, launch_args, grouped = grouped_launch_command(worker_program, worker_args)
             process = qt.QProcess(self.parent)
             if hasattr(process, "setWorkingDirectory"):
                 process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
             if hasattr(qt.QProcess, "MergedChannels") and hasattr(process, "setProcessChannelMode"):
                 process.setProcessChannelMode(qt.QProcess.MergedChannels)
             if hasattr(qt, "QProcessEnvironment") and hasattr(process, "setProcessEnvironment"):
-                env = qt.QProcessEnvironment.systemEnvironment()
-                for key, value in background_process_env_overrides().items():
-                    env.insert(key, value)
+                if used_macos_arm64:
+                    env = qt.QProcessEnvironment()
+                    slicer_home_val = str(getattr(getattr(slicer, "app", None), "slicerHome", "") or "").strip() or None
+                    arm64_env = macos_arm64_worker_environment(
+                        background_process_env_overrides(),
+                        python_executable=worker_program,
+                        slicer_home=slicer_home_val,
+                        slicer_executable=launcher if Path(launcher).is_file() else None,
+                    )
+                    for key, value in arm64_env.items():
+                        env.insert(key, value)
+                else:
+                    env = qt.QProcessEnvironment.systemEnvironment()
+                    for key, value in background_process_env_overrides().items():
+                        env.insert(key, value)
                 process.setProcessEnvironment(env)
 
             self._importProcess = process

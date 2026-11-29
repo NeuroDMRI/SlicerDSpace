@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+import gc
 import logging
 import os
 from pathlib import Path
@@ -39,6 +40,46 @@ def _enable_cpu_flush_denormal() -> bool:
     except Exception:
         pass
     return False
+
+
+def _is_mps_oom(exc: BaseException) -> bool:
+    """Return True when ``exc`` looks like an Apple Metal (MPS) out-of-memory error."""
+    try:
+        from shared.hardware_adapt import is_gpu_oom
+
+        if is_gpu_oom(exc):
+            return True
+    except Exception:
+        pass
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            'mps backend out of memory',
+            'out of memory',
+            'failed to allocate',
+            'insufficient memory',
+            'cannot allocate',
+            'memory limit',
+            'kiogpu',
+            'iogpu',
+        )
+    )
+
+
+def _clear_mps_memory() -> None:
+    if hasattr(torch, 'mps'):
+        if hasattr(torch.mps, 'synchronize'):
+            try:
+                torch.mps.synchronize()
+            except Exception:
+                pass
+        if hasattr(torch.mps, 'empty_cache'):
+            try:
+                torch.mps.empty_cache()
+            except Exception:
+                pass
+    gc.collect()
 
 
 def _resolve_optimal_cpu_threads(requested_threads: int, device_str: str) -> int:
@@ -173,15 +214,35 @@ class SurfacePredictor:
             torch.backends.cudnn.allow_tf32 = False
         self.precision = resolve_precision(args.precision, self.device, self.config['precision'])
         self.architecture = architecture
+        self._allow_mps_cpu_fallback = bool(
+            getattr(args, 'allow_mps_cpu_fallback', False)
+            or os.environ.get('SLICERDSPACE_DDSURFER_ALLOW_MPS_CPU_FALLBACK', '').strip().lower() in {'1', 'true', 'yes'}
+        )
         self._lazy_models = (
             self.device.type == 'mps'
             or (self.device.type == 'cuda' and lazy_cuda)
         ) and len(self.entries) > 1
         self._lazy_mps_models = self._lazy_models
-        self.models = {} if self._lazy_models else {
-            surface: load_model(self.checkpoint_dir / entry['checkpoint_file'], entry['sha256'], architecture, self.device)
-            for surface, entry in self.entries.items()
-        }
+        if self._lazy_models:
+            self.models = {}
+        else:
+            try:
+                self.models = {
+                    surface: load_model(self.checkpoint_dir / entry['checkpoint_file'], entry['sha256'], architecture, self.device)
+                    for surface, entry in self.entries.items()
+                }
+            except RuntimeError as exc:
+                if not (self.device.type == 'mps' and self._allow_mps_cpu_fallback and _is_mps_oom(exc)):
+                    raise
+                LOG.warning('MPS OOM loading DDSurfer model (%s); falling back to CPU', exc)
+                _clear_mps_memory()
+                self.device = torch.device('cpu')
+                self.precision = resolve_precision(args.precision, self.device, self.config['precision'])
+                _enable_cpu_flush_denormal()
+                self.models = {
+                    surface: load_model(self.checkpoint_dir / entry['checkpoint_file'], entry['sha256'], architecture, self.device)
+                    for surface, entry in self.entries.items()
+                }
         LOG.info('Predicting %s hemisphere with %s precision', args.surf_hemi, self.precision)
 
     def load_volumes(self, folder, volume_cache=None):
@@ -219,16 +280,45 @@ class SurfacePredictor:
         directory = self.args.output_dir / 'mni' / folder.name
         directory.mkdir(parents=True, exist_ok=True)
         lazy_models = getattr(self, '_lazy_models', getattr(self, '_lazy_mps_models', False))
+        allow_mps_fallback = bool(
+            getattr(self, '_allow_mps_cpu_fallback', False)
+            or getattr(getattr(self, 'args', None), 'allow_mps_cpu_fallback', False)
+            or os.environ.get('SLICERDSPACE_DDSURFER_ALLOW_MPS_CPU_FALLBACK', '').strip().lower() in {'1', 'true', 'yes'}
+        )
         for surface in ('white', 'pial'):
             if surface not in self.entries:
                 continue
             model = self.models.get(surface)
-            if model is None:
+            try:
+                if model is None:
+                    entry = self.entries[surface]
+                    model = load_model(self.checkpoint_dir / entry['checkpoint_file'], entry['sha256'], self.architecture, self.device)
+                execution_devices = dict(getattr(model, 'execution_devices', None) or {})  # read before a lazy GPU/MPS model is released
+                with precision_context(self.precision, self.device):
+                    raw = model(vertices, volumes)
+            except RuntimeError as exc:
+                if not (self.device.type == 'mps' and allow_mps_fallback and _is_mps_oom(exc)):
+                    raise
+                LOG.warning('MPS OOM during %s surface prediction (%s); falling back to CPU for remaining surfaces', surface, exc)
+                if model is not None:
+                    del model
+                    model = None
+                self.models.clear()
+                _clear_mps_memory()
+                self.device = torch.device('cpu')
+                self._lazy_models = False
+                self._lazy_mps_models = False
+                lazy_models = False
+                _enable_cpu_flush_denormal()
+                volumes = volumes.to(self.device)
+                vertices = vertices.to(self.device)
+                faces = faces.to(self.device)
+                laplacian_matrix = None
                 entry = self.entries[surface]
                 model = load_model(self.checkpoint_dir / entry['checkpoint_file'], entry['sha256'], self.architecture, self.device)
-            execution_devices = dict(getattr(model, 'execution_devices', None) or {})  # read before a lazy GPU/MPS model is released
-            with precision_context(self.precision, self.device):
-                raw = model(vertices, volumes)
+                execution_devices = dict(getattr(model, 'execution_devices', None) or {})
+                with precision_context(self.precision, self.device):
+                    raw = model(vertices, volumes)
             if lazy_models:
                 del model
                 if self.device.type == 'mps' and hasattr(torch, 'mps'):
@@ -299,6 +389,7 @@ def main(default_hemisphere, argv=None):
     parser.add_argument('--save-debug', action='store_true')
     parser.add_argument('--cpu-threads', type=int, default=4)
     parser.add_argument('--max-gpu-gib', type=float, default=24)
+    parser.add_argument('--allow-mps-cpu-fallback', action='store_true', default=False)
     parser.add_argument('--log-level', choices=('DEBUG','INFO','WARNING','ERROR'), default='INFO')
     args = parser.parse_args(argv)
     if args.data_type != 'hcp':

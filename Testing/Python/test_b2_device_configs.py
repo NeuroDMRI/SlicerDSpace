@@ -216,14 +216,14 @@ class D1ParcellationRamWarningTest(unittest.TestCase):
             return logs
 
     def test_b2_d1_warns_with_real_available_ram_below_7_gib(self):
-        logs = self._run_ddparcel_with_ram(int(5.2 * GIB))
+        logs = self._run_ddparcel_with_ram(int(2.4 * GIB))
         warnings = [line for line in logs if "WARNING: Available host memory for DDParcel is" in line]
         self.assertGreaterEqual(len(warnings), 1, logs)
-        self.assertIn("5.2 GiB", warnings[0])
-        self.assertIn("5.5 GiB", warnings[0])
+        self.assertIn("2.4 GiB", warnings[0])
+        self.assertIn("3.0 GiB", warnings[0])
 
     def test_b2_d1_does_not_false_warn_between_7_and_10_gib_or_when_unknown(self):
-        for available in (8 * GIB, None):
+        for available in (int(4.5 * GIB), 8 * GIB, None):
             with self.subTest(available=available):
                 logs = self._run_ddparcel_with_ram(available)
                 self.assertFalse(

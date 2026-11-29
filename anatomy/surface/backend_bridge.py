@@ -50,6 +50,14 @@ def python_executable(explicit=None):
                 return str(launcher)
         return str(selected)
     try:
+        from shared.macos_python_runtime import resolve_macos_arm64_python
+
+        arm64_py = resolve_macos_arm64_python()
+        if arm64_py is not None:
+            return str(arm64_py)
+    except Exception:
+        pass
+    try:
         import slicer
         if hasattr(slicer, 'app'):
             from shared.pipeline import resolve_pythonslicer_executable

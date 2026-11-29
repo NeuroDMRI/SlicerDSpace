@@ -195,6 +195,20 @@ def _add_tool_requests(report, groups, backend_paths):
             slicer_hint = (details.get('tool_paths') or {}).get('pythonslicer')
     if not wanted:
         return
+    pnl_spec = wanted.pop('pnl_native_mask', None)
+    if pnl_spec is not None:
+        pnl_group = None
+        if slicer_hint and slicer_hint in groups:
+            pnl_group = groups[slicer_hint]
+        elif slicer_hint:
+            pnl_group = next((g for python, g in groups.items() if python and _same_executable(python, slicer_hint)), None)
+        if pnl_group is None:
+            pnl_group = next((g for python, g in groups.items() if python and is_slicer_python(python)), None)
+        if pnl_group is None:
+            pnl_group = groups.setdefault(slicer_hint, dict(python=slicer_hint, imports=[], pythonpath=[], models=[], devices=['cpu']))
+        pnl_group['pnl_native_mask'] = pnl_spec
+    if not wanted:
+        return
     group = next((g for python, g in groups.items() if python and is_slicer_python(python)), None)
     if group is None:
         # python=None: the interpreter that ran the environment check (Slicer's Python in the GUI).
@@ -343,7 +357,14 @@ def _resolve_torch_device(torch_mod, requested: str) -> str:
         return requested
     if torch_mod.cuda.is_available():
         return 'cuda'
-    if _is_mps_available(torch_mod):
+    allow_auto_mps = True
+    try:
+        from shared.macos_python_runtime import auto_mps_allowed
+
+        allow_auto_mps = bool(auto_mps_allowed())
+    except Exception:
+        allow_auto_mps = True
+    if allow_auto_mps and _is_mps_available(torch_mod):
         return 'mps'
     return 'cpu'
 

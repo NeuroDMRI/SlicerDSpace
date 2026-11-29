@@ -204,11 +204,22 @@ def _runtime_compatible(bundled_root: Path) -> bool:
     return False
 
 
+def _is_standalone_macos_arm64_python(python_executable: Path | str | None = None) -> bool:
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        return is_macos_arm64_python(python_executable if python_executable is not None else sys.executable)
+    except Exception:
+        return False
+
+
 def activation_problem() -> str | None:
     """Return the reason a bundled Python stack was skipped, or None; the doctor shows it as a blocking row.
 
     None when a valid bundled root is active, even if another candidate root was skipped (P-g).
     """
+    if _is_standalone_macos_arm64_python():
+        return None
     if not _PROBLEMS:
         return None
     if bundled_python_roots():  # P-g: another bundled root is valid and active; a skipped stale one is not a problem
@@ -462,6 +473,9 @@ def inject_bundled_python_env(
     env.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     if sys.platform == "win32":
         env.setdefault("PYTORCH_CUDA_ALLOC_CONF", WINDOWS_CUDA_ALLOC_CONF)
+    if _is_standalone_macos_arm64_python(python_executable):
+        env.pop("SLICERDSPACE_BUNDLED_SITE_PACKAGES", None)
+        return env
     if include_pythonpath:
         py_dirs: list[Path] = []
         for site_dir in bundled_site_packages_dirs(module_root):
@@ -494,6 +508,8 @@ def inject_bundled_python_env(
 
 def prepend_env_bundled_site_packages() -> tuple[str, ...]:
     """Prepend ``SLICERDSPACE_BUNDLED_SITE_PACKAGES`` entries ahead of ``sys.path`` before ``numpy`` loads."""
+    if _is_standalone_macos_arm64_python():
+        return ()
     if sys.platform == "win32":
         register_windows_dll_directories()
     if "numpy" in sys.modules:
@@ -517,6 +533,9 @@ def prepend_env_bundled_site_packages() -> tuple[str, ...]:
 def activate_bundled_python(module_root: Path | None = None) -> tuple[Path, ...]:
     """Activate bundled ``site-packages`` in the running Slicer Python process and its child env."""
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    if _is_standalone_macos_arm64_python():
+        os.environ.pop("SLICERDSPACE_BUNDLED_SITE_PACKAGES", None)
+        return ()
     if sys.platform == "win32":
         os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", WINDOWS_CUDA_ALLOC_CONF)
         register_windows_dll_directories(module_root=module_root)

@@ -256,8 +256,41 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  build-macos-python-runtime:
+    if: ${{ inputs.variant != 'repo-only' && (inputs.os == 'all' || inputs.os == 'macos') }}
+    name: build-macos-python-runtime (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build & relocate-test python-runtime-darwin-arm64.tar.gz
+        shell: bash
+        run: |
+          python3 scripts/build_macos_arm64_python_runtime.py \
+            --work-dir "${{ runner.temp }}/pyrt-work" \
+            --out-dir "${{ runner.temp }}/pyrt-out"
+          ls -lh "${{ runner.temp }}/pyrt-out"
+          cat "${{ runner.temp }}/pyrt-out/python-runtime-manifest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-runtime-darwin-arm64
+          path: |
+            ${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz
+            ${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz.sha256
+            ${{ runner.temp }}/pyrt-out/python-runtime-manifest.json
+          retention-days: 14
+
   full-install:
-    if: ${{ inputs.variant != 'repo-only' }}
+    needs: [build-macos-python-runtime]
+    if: ${{ !cancelled() && inputs.variant != 'repo-only' && (needs.build-macos-python-runtime.result == 'success' || needs.build-macos-python-runtime.result == 'skipped') }}
     name: full-install (${{ matrix.os }}, Slicer ${{ matrix.slicer }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -365,6 +398,40 @@ jobs:
           PYTHON_SLICER: ${{ steps.slicer.outputs.python_slicer }}
         run: |
           python .github/scripts/ci_install_dspace.py --slicer-exe "$SLICER_EXE" --python-slicer "$PYTHON_SLICER" --reinstall
+
+      - name: macOS - download built python-runtime-darwin-arm64 artifact
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v4
+        with:
+          name: python-runtime-darwin-arm64
+          path: ${{ runner.temp }}/offline-runtime
+
+      - name: macOS - verify incremental arm64 Python runtime update, 0-blocker doctor & real worker E2E
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          SLICER_EXE: ${{ steps.slicer.outputs.slicer_exe }}
+          SLICERDSPACE_MODULE_DIR: ${{ steps.reinstall.outputs.module_dir }}
+          SLICERDSPACE_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/offline-runtime
+          SLICERDSPACE_PYTHON_RUNTIME_MANIFEST_OVERRIDE: ${{ runner.temp }}/offline-runtime/python-runtime-manifest.json
+          SLICERDSPACE_E2E_REPORT: ${{ runner.temp }}/ci-artifacts/macos_arm64_e2e_${{ matrix.slicer }}.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-artifacts"
+          "$SLICER_EXE" --no-main-window --no-splash \
+            --additional-module-paths "$SLICERDSPACE_MODULE_DIR" \
+            --python-script "$PWD/Testing/Python/macos_arm64_slicer_e2e_verify.py"
+          cat "$SLICERDSPACE_E2E_REPORT"
+
+      - name: macOS - run focused arm64 runtime & incremental updater unit tests
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          PYTHONPATH: ".:Testing/Python"
+        run: |
+          python3 -m unittest discover -s Testing/Python -p "test_macos_arm64_python_runtime.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_component_updater.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_code_updater.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_external_process.py" -v
 
       - name: Run the headless smoke through real Slicer
         id: smoke

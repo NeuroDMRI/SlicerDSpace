@@ -1,0 +1,418 @@
+"""Unit tests for the standalone macOS Apple Silicon (arm64) Python runtime (Plan A)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _make_fake_arm64_macho() -> bytes:
+    """Minimal 8-byte little-endian 64-bit Mach-O header with CPU_TYPE_ARM64 (0x0100000C)."""
+    return struct.pack(">I", 0xCFFAEDFE) + struct.pack("<I", 0x0100000C) + b"\x00" * 16
+
+
+def _create_fake_python_runtime(root: Path, *, recipe_sha: str = "a" * 64, archive_sha: str = "") -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    bin_dir = root / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    py3 = bin_dir / "python3"
+    py3.write_bytes(_make_fake_arm64_macho())
+    try:
+        py3.chmod(0o755)
+    except OSError:
+        pass
+    meta = {
+        "kind": "macos-arm64-python",
+        "platform": "darwin-arm64",
+        "system": "Darwin",
+        "arch": "arm64",
+        "python_version": "3.12",
+        "min_macos": "13.0",
+        "recipe_sha256": recipe_sha,
+        "activation_key_included": False,
+    }
+    if archive_sha:
+        meta["archive_sha256"] = archive_sha
+    (root / "python-runtime.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    return py3
+
+
+def _build_python_runtime_tarball(dest: Path, *, recipe_sha: str = "b" * 64) -> tuple[Path, str, int]:
+    meta = {
+        "kind": "macos-arm64-python",
+        "platform": "darwin-arm64",
+        "system": "Darwin",
+        "arch": "arm64",
+        "python_version": "3.12",
+        "min_macos": "13.0",
+        "recipe_sha256": recipe_sha,
+        "activation_key_included": False,
+    }
+    meta_bytes = (json.dumps(meta, indent=2) + "\n").encode("utf-8")
+    py_bytes = _make_fake_arm64_macho()
+
+    with tarfile.open(dest, "w:gz", format=tarfile.PAX_FORMAT) as tf:
+        for d in ("python-darwin-arm64", "python-darwin-arm64/bin"):
+            di = tarfile.TarInfo(name=d)
+            di.type = tarfile.DIRTYPE
+            di.mode = 0o755
+            tf.addfile(di)
+        for name, data, mode in (
+            ("python-darwin-arm64/python-runtime.json", meta_bytes, 0o644),
+            ("python-darwin-arm64/bin/python3", py_bytes, 0o755),
+        ):
+            fi = tarfile.TarInfo(name=name)
+            fi.type = tarfile.REGTYPE
+            fi.size = len(data)
+            fi.mode = mode
+            tf.addfile(fi, io.BytesIO(data))
+
+    digest = hashlib.sha256(dest.read_bytes()).hexdigest()
+    return dest, digest, dest.stat().st_size
+
+
+class TestMacosArm64PythonRuntime(unittest.TestCase):
+    def test_host_guard_only_matches_darwin_arm64(self) -> None:
+        from shared.macos_python_runtime import is_macos_arm64_host
+
+        self.assertFalse(is_macos_arm64_host("Windows", "AMD64"))
+        self.assertFalse(is_macos_arm64_host("Linux", "x86_64"))
+        self.assertFalse(is_macos_arm64_host("Linux", "aarch64"))
+        self.assertFalse(is_macos_arm64_host("Darwin", "x86_64"))
+        self.assertTrue(is_macos_arm64_host("Darwin", "arm64"))
+        self.assertTrue(is_macos_arm64_host("Darwin", "aarch64"))
+        self.assertFalse(
+            is_macos_arm64_host("Darwin", "arm64", env={"SLICERDSPACE_DISABLE_MACOS_ARM64_PYTHON": "1"})
+        )
+
+    def test_bundled_inside_slicer_app_is_not_treated_as_slicer_python(self) -> None:
+        from shared.external_process import is_slicer_python
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        with tempfile.TemporaryDirectory() as td:
+            # Realistic path nested inside a macOS Slicer.app extension folder.
+            rt_dir = (
+                Path(td)
+                / "Slicer.app"
+                / "Contents"
+                / "Extensions-34045"
+                / "SlicerDSpace"
+                / "bundled-runtimes"
+                / "python-darwin-arm64"
+            )
+            py3 = _create_fake_python_runtime(rt_dir)
+            self.assertTrue(is_macos_arm64_python(py3))
+            self.assertFalse(is_slicer_python(py3))
+
+    def test_bundled_python_is_noop_for_arm64_runtime(self) -> None:
+        from shared import bundled_python
+
+        with tempfile.TemporaryDirectory() as td:
+            rt_dir = Path(td) / "bundled-runtimes" / "python-darwin-arm64"
+            py3 = _create_fake_python_runtime(rt_dir)
+            env = {"SLICERDSPACE_BUNDLED_SITE_PACKAGES": "/old/x86_64/site-packages"}
+            result_env = bundled_python.inject_bundled_python_env(env, python_executable=py3)
+            self.assertNotIn("SLICERDSPACE_BUNDLED_SITE_PACKAGES", result_env)
+            self.assertNotIn("PYTHONPATH", result_env)
+
+            with patch.object(sys, "executable", str(py3)):
+                self.assertEqual(bundled_python.activate_bundled_python(), ())
+                self.assertIsNone(bundled_python.activation_problem())
+
+    def test_auto_mps_policy_conservative_only_for_bundled_arm64_runtime(self) -> None:
+        from shared.environment import resolve_auto_torch_device
+        from shared.macos_python_runtime import auto_mps_allowed
+
+        with tempfile.TemporaryDirectory() as td:
+            rt_dir = Path(td) / "python-darwin-arm64"
+            py3 = _create_fake_python_runtime(rt_dir)
+
+            # Non-arm64-runtime interpreter keeps existing auto -> mps behavior.
+            self.assertTrue(auto_mps_allowed(Path(td) / "other" / "python3"))
+            # Bundled arm64 runtime defaults auto -> cpu unless SLICERDSPACE_ALLOW_AUTO_MPS=1.
+            self.assertFalse(auto_mps_allowed(py3, env={}))
+            self.assertTrue(auto_mps_allowed(py3, env={"SLICERDSPACE_ALLOW_AUTO_MPS": "1"}))
+
+            with patch(
+                "shared.environment._check_cuda_device",
+                return_value=(False, {"device_count": 0, "mps_available": True}),
+            ):
+                with patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("SLICERDSPACE_ALLOW_AUTO_MPS", None)
+                    self.assertEqual(resolve_auto_torch_device("auto", py3), "cpu")
+                    # Explicit mps is never blocked.
+                    self.assertEqual(resolve_auto_torch_device("mps", py3), "mps")
+                with patch.dict(os.environ, {"SLICERDSPACE_ALLOW_AUTO_MPS": "1"}, clear=False):
+                    self.assertEqual(resolve_auto_torch_device("auto", py3), "mps")
+
+    def test_worker_launch_and_environment_isolation(self) -> None:
+        from shared.macos_python_runtime import (
+            macos_arm64_worker_environment,
+            resolve_macos_arm64_worker_launch,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            ext_root = Path(td) / "SlicerDSpace"
+            mod_root = ext_root / "lib" / "Slicer-5.12" / "qt-scripted-modules"
+            mod_root.mkdir(parents=True)
+            py3 = _create_fake_python_runtime(ext_root / "bundled-runtimes" / "python-darwin-arm64")
+
+            fake_slicer_home = Path(td) / "Slicer.app" / "Contents"
+            fake_slicer_home.mkdir(parents=True)
+            fake_launcher = fake_slicer_home / "MacOS" / "Slicer"
+            fake_launcher.parent.mkdir(parents=True)
+            fake_launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            # On Windows/Linux, command is untouched.
+            p_win, a_win, used_win = resolve_macos_arm64_worker_launch(
+                "Slicer.exe", ["--launch", "PythonSlicer", "cli.py"], module_root=mod_root, system="Windows", machine="AMD64"
+            )
+            self.assertFalse(used_win)
+            self.assertEqual(p_win, "Slicer.exe")
+            self.assertEqual(a_win, ["--launch", "PythonSlicer", "cli.py"])
+
+            # On Darwin/arm64, swaps to bundled python-darwin-arm64.
+            with patch("shared.macos_python_runtime.default_user_python_runtime_dir", return_value=Path(td) / "empty-user"):
+                p_mac, a_mac, used_mac = resolve_macos_arm64_worker_launch(
+                    str(fake_launcher),
+                    ["--launch", "PythonSlicer", "shared/run_subject_pipeline_cli.py", "--execute"],
+                    module_root=mod_root,
+                    system="Darwin",
+                    machine="arm64",
+                )
+            self.assertTrue(used_mac)
+            self.assertEqual(Path(p_mac).resolve(), py3.resolve())
+            self.assertEqual(a_mac, ["shared/run_subject_pipeline_cli.py", "--execute"])
+
+            # Worker environment strips Slicer Python vars while forwarding SLICER_HOME.
+            dirty_env = {
+                "PYTHONHOME": "/Applications/Slicer.app/Contents/lib/Python",
+                "PYTHONPATH": "/Applications/Slicer.app/Contents/lib/Slicer-5.12/qt-scripted-modules",
+                "ITK_AUTOLOAD_PATH": "/Applications/Slicer.app/Contents/lib/Slicer-5.12/ITKFactories",
+                "QT_PLUGIN_PATH": "/Applications/Slicer.app/Contents/lib/QtPlugins",
+                "SLICERDSPACE_BUNDLED_SITE_PACKAGES": "/old/bundled-python/site-packages",
+            }
+            with patch.dict(os.environ, dirty_env, clear=False):
+                clean = macos_arm64_worker_environment(
+                    {"PYTHONUNBUFFERED": "1"},
+                    python_executable=py3,
+                    slicer_home=fake_slicer_home,
+                    slicer_executable=fake_launcher,
+                )
+            for forbidden in ("PYTHONHOME", "PYTHONPATH", "ITK_AUTOLOAD_PATH", "QT_PLUGIN_PATH", "SLICERDSPACE_BUNDLED_SITE_PACKAGES"):
+                self.assertNotIn(forbidden, clean)
+            self.assertEqual(Path(clean["SLICER_HOME"]).resolve(), fake_slicer_home.resolve())
+            self.assertEqual(Path(clean["SLICERDSPACE_SLICER_HOME"]).resolve(), fake_slicer_home.resolve())
+            self.assertEqual(Path(clean["SLICERDSPACE_SLICER_EXECUTABLE"]).resolve(), fake_launcher.resolve())
+            self.assertEqual(clean["PYTHONUNBUFFERED"], "1")
+
+    def test_pipeline_cli_resolution_works_from_arm64_python_via_slicer_home(self) -> None:
+        from shared import pipeline
+
+        with tempfile.TemporaryDirectory() as td:
+            rt_dir = Path(td) / "python-darwin-arm64"
+            py3 = _create_fake_python_runtime(rt_dir)
+
+            slicer_home = Path(td) / "Slicer.app" / "Contents"
+            cli_dir = slicer_home / "lib" / "Slicer-5.12" / "cli-modules"
+            cli_dir.mkdir(parents=True)
+            brainsfit = cli_dir / "BRAINSFit"
+            brainsfit.write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher = slicer_home / "MacOS" / "Slicer"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            py_slicer = slicer_home / "bin" / "PythonSlicer"
+            py_slicer.parent.mkdir(parents=True)
+            py_slicer.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            pipeline._cli_search_dirs.cache_clear()
+            try:
+                with patch.object(pipeline, "slicer", None), \
+                     patch.object(pipeline, "SLICER_IMPORT_ERROR", ImportError("no slicer")), \
+                     patch.object(sys, "executable", str(py3)), \
+                     patch.dict(
+                         os.environ,
+                         {
+                             "SLICER_HOME": str(slicer_home),
+                             "SLICERDSPACE_SLICER_EXECUTABLE": str(launcher),
+                         },
+                         clear=False,
+                     ):
+                    self.assertEqual(Path(pipeline.resolve_cli_executable("BRAINSFit")).resolve(), brainsfit.resolve())
+                    self.assertEqual(Path(pipeline.resolve_launcher_executable()).resolve(), launcher.resolve())
+                    self.assertEqual(Path(pipeline.resolve_pythonslicer_executable()).resolve(), py_slicer.resolve())
+            finally:
+                pipeline._cli_search_dirs.cache_clear()
+
+    def test_environment_doctor_keeps_slicer_util_on_pythonslicer_while_routing_ml_to_arm64(self) -> None:
+        from shared.environment import EnvironmentDoctorConfig, build_dependency_specs
+
+        with tempfile.TemporaryDirectory() as td:
+            ext_root = Path(td) / "SlicerDSpace"
+            mod_root = ext_root / "lib" / "Slicer-5.12" / "qt-scripted-modules"
+            mod_root.mkdir(parents=True)
+            py3 = _create_fake_python_runtime(ext_root / "bundled-runtimes" / "python-darwin-arm64")
+
+            slicer_home = Path(td) / "Slicer.app" / "Contents"
+            py_slicer = slicer_home / "bin" / "PythonSlicer"
+            py_slicer.parent.mkdir(parents=True)
+            py_slicer.write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher = slicer_home / "MacOS" / "Slicer"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            cfg = EnvironmentDoctorConfig(
+                repo_root=mod_root,
+                targets=("microstructure", "segmentation", "parcellation", "surface", "tractcloud"),
+                slicer_executable=launcher,
+                platform_name="Darwin",
+            )
+            with patch("shared.macos_python_runtime.is_macos_arm64_host", return_value=True), \
+                 patch("shared.macos_python_runtime.default_user_python_runtime_dir", return_value=Path(td) / "empty-user"), \
+                 patch("shared.pipeline.resolve_pythonslicer_executable", side_effect=RuntimeError("use configured slicer")):
+                specs = {s.key: s for s in build_dependency_specs(cfg)}
+
+            self.assertEqual(specs["python:torch"].python_executable.resolve(), py3.resolve())
+            self.assertEqual(specs["python:numpy"].python_executable.resolve(), py3.resolve())
+            self.assertEqual(specs["python:tractcloud:torch"].python_executable.resolve(), py3.resolve())
+            # slicer.util stays on PythonSlicer, NOT python-darwin-arm64!
+            self.assertEqual(specs["python:slicer.util"].python_executable.resolve(), py_slicer.resolve())
+
+    def test_incremental_component_updater_scan_and_apply_darwin_arm64_only(self) -> None:
+        from shared.component_updater import apply_component_updates, scan_component_updates
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            ext_root = td_path / "SlicerDSpace"
+            mod_root = ext_root / "lib" / "Slicer-5.12" / "qt-scripted-modules"
+            mod_root.mkdir(parents=True)
+            (ext_root / "bundled-runtimes").mkdir(parents=True)
+
+            offline_dir = td_path / "offline"
+            offline_dir.mkdir(parents=True)
+            arc_path, arc_sha, arc_size = _build_python_runtime_tarball(
+                offline_dir / "python-runtime-darwin-arm64.tar.gz", recipe_sha="c" * 64
+            )
+            manifest_override = td_path / "override_runtime_bundles.json"
+            manifest_override.write_text(
+                json.dumps(
+                    {
+                        "python_runtime": [
+                            {
+                                "system": "Darwin",
+                                "machine": "arm64",
+                                "dir_name": "python-darwin-arm64",
+                                "python_version": "3.12",
+                                "recipe_sha256": "c" * 64,
+                                "sha256": arc_sha,
+                                "bytes": arc_size,
+                                "min_macos": "13.0",
+                                "published": True,
+                                "url": "https://example.invalid/assets/python-runtime-darwin-arm64.tar.gz",
+                            }
+                        ]
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            comp_manifest = {
+                "version": 1,
+                "model_packs": {},
+                "wma_packs": {},
+                "algorithm_sources": {},
+                "runtimes": {
+                    "surface": [],
+                    "ukf_standalone": [],
+                    "native": [],
+                    "python_runtime": json.loads(manifest_override.read_text(encoding="utf-8"))["python_runtime"],
+                },
+            }
+
+            user_rt_root = td_path / "user-rt"
+            with patch.dict(
+                os.environ,
+                {
+                    "SLICERDSPACE_PYTHON_RUNTIME_MANIFEST_OVERRIDE": str(manifest_override),
+                    "SLICERDSPACE_SKIP_PYTHON_RUNTIME_SMOKE": "1",
+                },
+                clear=False,
+            ), patch("shared.macos_python_runtime.default_user_python_runtime_dir", return_value=user_rt_root / "python-darwin-arm64"):
+                # Windows and Linux must NEVER see python_runtime updates.
+                win_updates = scan_component_updates(mod_root, comp_manifest, system="Windows", machine="x86_64")
+                self.assertEqual([u for u in win_updates if u["kind"] == "python_runtime"], [])
+                lin_updates = scan_component_updates(mod_root, comp_manifest, system="Linux", machine="x86_64")
+                self.assertEqual([u for u in lin_updates if u["kind"] == "python_runtime"], [])
+                mac_x64_updates = scan_component_updates(mod_root, comp_manifest, system="Darwin", machine="x86_64")
+                self.assertEqual([u for u in mac_x64_updates if u["kind"] == "python_runtime"], [])
+
+                # Darwin/arm64 detects missing python-darwin-arm64 immediately!
+                mac_updates = scan_component_updates(mod_root, comp_manifest, system="Darwin", machine="arm64")
+                py_updates = [u for u in mac_updates if u["kind"] == "python_runtime"]
+                self.assertEqual(len(py_updates), 1)
+                self.assertEqual(py_updates[0]["id"], "runtime:python-darwin-arm64")
+
+                # Apply incremental update cleanly from offline archive.
+                res = apply_component_updates(mod_root, py_updates, offline_dir=offline_dir)
+                self.assertEqual(res["updated_count"], 1)
+                self.assertEqual(res["updated_components"], ["runtime:python-darwin-arm64"])
+                installed_dir = ext_root / "bundled-runtimes" / "python-darwin-arm64"
+                self.assertTrue((installed_dir / "python-runtime.json").is_file())
+                self.assertTrue((installed_dir / "bin" / "python3").is_file())
+                self.assertEqual(
+                    (installed_dir / ".slicerdspace_archive_sha256").read_text(encoding="utf-8").strip(),
+                    arc_sha,
+                )
+
+                # Re-scanning now reports 0 pending python_runtime updates!
+                after_updates = scan_component_updates(mod_root, comp_manifest, system="Darwin", machine="arm64")
+                self.assertEqual([u for u in after_updates if u["kind"] == "python_runtime"], [])
+
+    def test_audit_extension_package_accepts_python_darwin_arm64(self) -> None:
+        from scripts.audit_extension_package import audit_package
+        from scripts.extension_runtime.runtime_resources import runtime_files
+
+        with tempfile.TemporaryDirectory() as td:
+            arc = Path(td) / "test-ext.tar.gz"
+            expected = runtime_files(REPO_ROOT)
+            meta_bytes = json.dumps(
+                {"kind": "macos-arm64-python", "arch": "arm64", "activation_key_included": False}
+            ).encode("utf-8")
+            with tarfile.open(arc, "w:gz", format=tarfile.PAX_FORMAT) as tf:
+                for rel in expected:
+                    src = REPO_ROOT / rel
+                    data = src.read_bytes()
+                    fi = tarfile.TarInfo(name=f"SlicerDSpace/lib/Slicer-5.12/qt-scripted-modules/{rel}")
+                    fi.size = len(data)
+                    fi.mode = 0o644
+                    tf.addfile(fi, io.BytesIO(data))
+                for name, data, mode in (
+                    ("SlicerDSpace/bundled-runtimes/python-darwin-arm64/python-runtime.json", meta_bytes, 0o644),
+                    ("SlicerDSpace/bundled-runtimes/python-darwin-arm64/bin/python3", _make_fake_arm64_macho(), 0o755),
+                ):
+                    fi = tarfile.TarInfo(name=name)
+                    fi.size = len(data)
+                    fi.mode = mode
+                    tf.addfile(fi, io.BytesIO(data))
+            report = audit_package(arc, REPO_ROOT)
+            self.assertEqual(report["status"], "pass", msg=str(report))
+            self.assertIn("python-darwin-arm64", report["bundled_runtimes"])
+            self.assertEqual(report["unsafe"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

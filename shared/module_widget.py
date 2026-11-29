@@ -3444,6 +3444,15 @@ class SharedWidgetMixin:
                 preprocessing_stages=preprocessing_stages,
             )
         configured_py = external_paths.get("python_executable")
+        if not configured_py:
+            try:
+                from shared.macos_python_runtime import resolve_macos_arm64_python
+
+                arm64_py = resolve_macos_arm64_python(module_root=Path(__file__).resolve().parents[1])
+                if arm64_py is not None:
+                    configured_py = arm64_py
+            except Exception:
+                pass
         same_interpreter = True
         if configured_py:
             try:
@@ -4535,19 +4544,38 @@ class SharedWidgetMixin:
                 slicer.util.infoDisplay("A SlicerDSpace job is already running.", parent=self.parent)
                 return
 
+        program = self._slicer_launcher_program()
+        args = launch_args if launch_args is not None else self._build_background_cli_args(common_run_kwargs, external_paths)
+        from shared.macos_python_runtime import macos_arm64_worker_environment, resolve_macos_arm64_worker_launch
+
+        orig_launcher = program
+        program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+            program,
+            args,
+            module_root=Path(__file__).resolve().parents[1],
+        )
         process = qt.QProcess(self.parent)
         process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
         process.setProcessChannelMode(qt.QProcess.MergedChannels)
-        process_environment = qt.QProcessEnvironment.systemEnvironment()
-        for key, value in background_process_env_overrides().items():
-            process_environment.insert(key, value)
+        if used_macos_arm64:
+            process_environment = qt.QProcessEnvironment()
+            arm64_env = macos_arm64_worker_environment(
+                background_process_env_overrides(),
+                python_executable=program,
+                slicer_home=str(getattr(slicer.app, "slicerHome", "") or "").strip() or None,
+                slicer_executable=orig_launcher if Path(orig_launcher).is_file() else None,
+            )
+            for key, value in arm64_env.items():
+                process_environment.insert(key, value)
+        else:
+            process_environment = qt.QProcessEnvironment.systemEnvironment()
+            for key, value in background_process_env_overrides().items():
+                process_environment.insert(key, value)
         process.setProcessEnvironment(process_environment)
         process.connect("readyReadStandardOutput()", self._onBackgroundProcessReadyRead)
         process.connect("finished(int,QProcess::ExitStatus)", self._onBackgroundProcessFinished)
         process.connect("errorOccurred(QProcess::ProcessError)", self._onBackgroundProcessError)
 
-        program = self._slicer_launcher_program()
-        args = launch_args if launch_args is not None else self._build_background_cli_args(common_run_kwargs, external_paths)
         # Run the CLI in its own process group so Cancel can kill the whole
         # descendant tree (MRtrix, FreeSurfer, dcm2niix, ...), not just the
         # launcher process. See shared/process_group.py.
@@ -4603,17 +4631,6 @@ class SharedWidgetMixin:
                 slicer.util.infoDisplay("A SlicerDSpace job is already running.", parent=self.parent)
                 return
 
-        process = qt.QProcess(self.parent)
-        process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
-        process.setProcessChannelMode(qt.QProcess.MergedChannels)
-        process_environment = qt.QProcessEnvironment.systemEnvironment()
-        for key, value in background_process_env_overrides().items():
-            process_environment.insert(key, value)
-        process.setProcessEnvironment(process_environment)
-        process.connect("readyReadStandardOutput()", self._onBackgroundProcessReadyRead)
-        process.connect("finished(int,QProcess::ExitStatus)", self._onBackgroundProcessFinished)
-        process.connect("errorOccurred(QProcess::ProcessError)", self._onBackgroundProcessError)
-
         program = self._slicer_launcher_program()
         # H3: the batch script writes its per-subject progress here; the GUI polls it. The file stays out of
         # the output tree because run history lists every .json in a 00_batch_metadata folder.
@@ -4629,6 +4646,36 @@ class SharedWidgetMixin:
             arrange_inputs=arrange_inputs,
             progress_file=progress_file,
         )
+        from shared.macos_python_runtime import macos_arm64_worker_environment, resolve_macos_arm64_worker_launch
+
+        orig_launcher = program
+        program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+            program,
+            args,
+            module_root=Path(__file__).resolve().parents[1],
+        )
+        process = qt.QProcess(self.parent)
+        process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
+        process.setProcessChannelMode(qt.QProcess.MergedChannels)
+        if used_macos_arm64:
+            process_environment = qt.QProcessEnvironment()
+            arm64_env = macos_arm64_worker_environment(
+                background_process_env_overrides(),
+                python_executable=program,
+                slicer_home=str(getattr(slicer.app, "slicerHome", "") or "").strip() or None,
+                slicer_executable=orig_launcher if Path(orig_launcher).is_file() else None,
+            )
+            for key, value in arm64_env.items():
+                process_environment.insert(key, value)
+        else:
+            process_environment = qt.QProcessEnvironment.systemEnvironment()
+            for key, value in background_process_env_overrides().items():
+                process_environment.insert(key, value)
+        process.setProcessEnvironment(process_environment)
+        process.connect("readyReadStandardOutput()", self._onBackgroundProcessReadyRead)
+        process.connect("finished(int,QProcess::ExitStatus)", self._onBackgroundProcessFinished)
+        process.connect("errorOccurred(QProcess::ProcessError)", self._onBackgroundProcessError)
+
         # Run the CLI in its own process group so Cancel can kill the whole
         # descendant tree, not just the launcher process.
         program, args, grouped = grouped_launch_command(program, args)

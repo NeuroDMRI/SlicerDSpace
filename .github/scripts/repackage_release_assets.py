@@ -351,6 +351,7 @@ def _should_skip_member(
     replace_macos_ukf: bool = False,
     replace_ukf_runtime_dir: str | None = None,
     replace_surface_runtime_dir: str | None = None,
+    replace_macos_python_runtime: bool = False,
     replace_wma_source: bool = False,
     slicer_subdir: str = "Slicer-5.10",
 ) -> bool:
@@ -376,6 +377,10 @@ def _should_skip_member(
     if replace_surface_runtime_dir:
         surf_rt = f"{ext_prefix}/bundled-runtimes/{replace_surface_runtime_dir}"
         if norm_path == surf_rt or norm_path.startswith(surf_rt + "/"):
+            return True
+    if replace_macos_python_runtime:
+        py_rt = f"{ext_prefix}/bundled-runtimes/python-darwin-arm64"
+        if norm_path == py_rt or norm_path.startswith(py_rt + "/"):
             return True
     if replace_macos_ukf:
         cli_root = f"{ext_prefix}/lib/{slicer_subdir}/cli-modules"
@@ -750,6 +755,27 @@ def cmd_repack_os_base(args: argparse.Namespace) -> int:
     surf_pair = _download_verified_surface_runtime(target, work_dir)
     if surf_pair is not None:
         surface_rt_archive, surface_rt_dir = surf_pair
+    macos_python_rt_archive: Path | None = None
+    if target == "macos-arm64" and not getattr(args, "skip_macos_python_runtime", False):
+        explicit_py_rt = getattr(args, "macos_python_runtime_archive", None)
+        if explicit_py_rt is not None:
+            macos_python_rt_archive = Path(explicit_py_rt).expanduser().resolve()
+            if not macos_python_rt_archive.is_file():
+                raise FileNotFoundError(f"macOS Python runtime archive not found: {macos_python_rt_archive}")
+        else:
+            from shared.macos_python_runtime import expected_python_runtime_record
+
+            py_rec = expected_python_runtime_record(REPO_ROOT, system="Darwin", machine="arm64")
+            if py_rec is not None and len(str(py_rec.get("sha256") or "")) == 64:
+                py_url = str(py_rec.get("url") or "")
+                py_fname = PurePosixPath(py_url).name if py_url else "python-runtime-darwin-arm64.tar.gz"
+                macos_python_rt_archive = _download_verified_part(
+                    py_fname,
+                    int(py_rec.get("bytes") or 0),
+                    str(py_rec["sha256"]),
+                    work_dir / py_fname,
+                    base_url=py_url.rsplit("/", 1)[0] if "/" in py_url else ASSETS_RELEASE_BASE_URL,
+                )
     new_archive = out_dir / out_name
     tmp_new = new_archive.with_name(new_archive.name + ".tmp")
     saw_qt_entry = False
@@ -847,6 +873,7 @@ def cmd_repack_os_base(args: argparse.Namespace) -> int:
                     replace_macos_ukf=replace_macos_ukf,
                     replace_ukf_runtime_dir=standalone_ukf_dir if standalone_ukf_archive is not None else None,
                     replace_surface_runtime_dir=surface_rt_dir if surface_rt_archive is not None else None,
+                    replace_macos_python_runtime=macos_python_rt_archive is not None,
                     replace_wma_source=fresh_wma_source_dir is not None,
                     slicer_subdir=slicer_subdir,
                 ):
@@ -963,6 +990,43 @@ def cmd_repack_os_base(args: argparse.Namespace) -> int:
                 if not saw_surface_manifest:
                     raise RuntimeError(f"Surface runtime archive missing runtime.json: {surface_rt_archive}")
                 print(f"[repack] Replaced {surf_prefix} from {surface_rt_archive.name}", flush=True)
+
+            if macos_python_rt_archive is not None:
+                py_rt_prefix = f"{ext_prefix}/bundled-runtimes/python-darwin-arm64"
+                _ensure_tar_dir(f"{ext_prefix}/bundled-runtimes")
+                _ensure_tar_dir(py_rt_prefix)
+                saw_py_meta = False
+                with tarfile.open(macos_python_rt_archive, "r:gz") as py_tf:
+                    for pm in py_tf:
+                        pnorm = pm.name.replace("\\", "/").strip("/")
+                        if not pnorm or ".." in PurePosixPath(pnorm).parts or "\\" in pm.name or ":" in pm.name:
+                            raise RuntimeError(f"Unsafe macOS Python runtime member: {pm.name}")
+                        if pm.issym() or pm.islnk() or pm.isdev():
+                            raise RuntimeError(f"Unsupported link/dev in macOS Python runtime: {pm.name}")
+                        if pnorm == "python-darwin-arm64":
+                            continue
+                        rel_p = pnorm[len("python-darwin-arm64/") :] if pnorm.startswith("python-darwin-arm64/") else pnorm
+                        if rel_p == "python-runtime.json":
+                            saw_py_meta = True
+                        arcname = f"{py_rt_prefix}/{rel_p}"
+                        if pm.isdir():
+                            _ensure_tar_dir(arcname)
+                        elif pm.isfile():
+                            _ensure_tar_dir(PurePosixPath(arcname).parent.as_posix())
+                            pinfo = tarfile.TarInfo(name=arcname)
+                            pinfo.type = tarfile.REGTYPE
+                            pinfo.size = pm.size
+                            pinfo.mode = 0o755 if ((pm.mode & 0o111) or rel_p.startswith("bin/")) else 0o644
+                            pinfo.mtime = pm.mtime or DETERMINISTIC_MTIME
+                            pinfo.uid = 0
+                            pinfo.gid = 0
+                            pinfo.uname = "root"
+                            pinfo.gname = "root"
+                            with py_tf.extractfile(pm) as src_fh:
+                                new_tf.addfile(pinfo, src_fh)
+                if not saw_py_meta:
+                    raise RuntimeError(f"macOS Python runtime archive missing python-runtime.json: {macos_python_rt_archive}")
+                print(f"[repack] Embedded {py_rt_prefix} from {macos_python_rt_archive.name}", flush=True)
 
             if fresh_wma_source_dir is not None:
                 wma_arc_root = f"{ext_prefix}/bundled-sources/{fresh_wma_source_dir.name}"
@@ -2542,8 +2606,10 @@ def main(argv: list[str] | None = None) -> int:
     p_base.add_argument("--repo", default=GITHUB_REPO)
     p_base.add_argument("--keep-bundled-model-assets", action="store_true", help="Keep bundled-model-assets inside OS Base archive (legacy monolithic layout).")
     p_base.add_argument("--macos-ukf-archive", default=None, type=Path, help="Optional local ukf-standalone-darwin-arm64.tar.gz path.")
+    p_base.add_argument("--macos-python-runtime-archive", default=None, type=Path, help="Optional local python-runtime-darwin-arm64.tar.gz path.")
     p_base.add_argument("--standalone-ukf-archive", default=None, type=Path, help="Optional local standalone UKF archive path for target OS.")
     p_base.add_argument("--skip-macos-ukf", action="store_true", help="Do not replace macOS UKF binary during repack.")
+    p_base.add_argument("--skip-macos-python-runtime", action="store_true", help="Do not embed standalone macOS arm64 Python runtime during repack.")
     p_base.add_argument("--skip-standalone-ukf", action="store_true", help="Do not inject standalone UKF binary during repack.")
     p_base.add_argument("--dry-run", action="store_true")
 

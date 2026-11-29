@@ -63,5 +63,20 @@
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/assets/surface-runtime-darwin-arm64-macos13.tar.gz",
       "terms": "https://surfer.nmr.mgh.harvard.edu/fswiki/FreeSurferSoftwareLicense"
     }
+  ],
+  "python_runtime": [
+    {
+      "system": "Darwin",
+      "machine": "arm64",
+      "dir_name": "python-darwin-arm64",
+      "python_version": "3.12",
+      "recipe_sha256": "",
+      "asset": "runtime/python/python-runtime-darwin-arm64.tar.gz",
+      "sha256": "",
+      "bytes": 0,
+      "min_macos": "13.0",
+      "published": false,
+      "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/assets/python-runtime-darwin-arm64.tar.gz"
+    }
   ]
 }

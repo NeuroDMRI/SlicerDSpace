@@ -1113,7 +1113,18 @@ def _run_native_org(config, staging, wma_root, slicer, python, env, manifest, st
                 return cmd_list
 
             exec_command = _wrap_python_stage(command)
-            completed = subprocess.run(exec_command, cwd=staging, env=env, stdout=stdout, stderr=stderr, **subprocess_no_window_kwargs())
+            stage_env = env
+            if script != "run_wma_harden_transform.py":
+                try:
+                    from shared.macos_python_runtime import is_macos_arm64_python
+
+                    if is_macos_arm64_python(python):
+                        stage_env = dict(env)
+                        stage_env.pop("DYLD_LIBRARY_PATH", None)
+                        stage_env.pop("DYLD_FALLBACK_LIBRARY_PATH", None)
+                except Exception:
+                    pass
+            completed = subprocess.run(exec_command, cwd=staging, env=stage_env, stdout=stdout, stderr=stderr, **subprocess_no_window_kwargs())
             if completed.returncode != 0 and _normalize_wma_gpu_mode(config.device) == "auto" and "-gpu" in command:
                 stderr.flush()
                 try:
@@ -1393,9 +1404,19 @@ def run_wma_org_atlas(
                                             for path in (root / 'PythonSlicer', root / 'bin' / 'PythonSlicer'))
             slicer_python = next((path for path in slicer_python_candidates if path.is_file()), None) if native_posix else None
             if native:
-                slicer_python = find_pythonslicer(runtime_executable.parent)
-                if slicer_python is None:
-                    raise FileNotFoundError(f"Native WMA needs PythonSlicer from {runtime_executable}.")
+                arm64_py = None
+                try:
+                    from shared.macos_python_runtime import resolve_macos_arm64_python
+
+                    arm64_py = resolve_macos_arm64_python()
+                except Exception:
+                    arm64_py = None
+                if arm64_py is not None:
+                    slicer_python = arm64_py
+                else:
+                    slicer_python = find_pythonslicer(runtime_executable.parent)
+                    if slicer_python is None:
+                        raise FileNotFoundError(f"Native WMA needs PythonSlicer from {runtime_executable}.")
             if slicer_python is not None or not native_posix:
                 from shared.bundled_python import inject_bundled_python_env
 

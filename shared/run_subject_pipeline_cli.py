@@ -40,12 +40,21 @@ def _preload_torch_for_openmp() -> bool:
     try:
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "_sdds_bundled_python_boot", REPO_ROOT / "shared" / "bundled_python.py")
-        if spec is not None and spec.loader is not None:
-            boot = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(boot)
-            boot.activate_bundled_python()
+        mpr_path = REPO_ROOT / "shared" / "macos_python_runtime.py"
+        is_arm64_rt = False
+        if mpr_path.is_file():
+            mpr_spec = importlib.util.spec_from_file_location("_sdds_macos_py_rt_boot", mpr_path)
+            if mpr_spec is not None and mpr_spec.loader is not None:
+                mpr_mod = importlib.util.module_from_spec(mpr_spec)
+                mpr_spec.loader.exec_module(mpr_mod)
+                is_arm64_rt = bool(mpr_mod.is_macos_arm64_python(sys.executable))
+        if not is_arm64_rt:
+            spec = importlib.util.spec_from_file_location(
+                "_sdds_bundled_python_boot", REPO_ROOT / "shared" / "bundled_python.py")
+            if spec is not None and spec.loader is not None:
+                boot = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(boot)
+                boot.activate_bundled_python()
     except Exception:
         pass
     try:

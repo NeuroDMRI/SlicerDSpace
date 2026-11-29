@@ -604,6 +604,13 @@ SLICER_PYTHON_NAMES = frozenset({"pythonslicer", "pythonslicer.exe", "python-rea
 def is_slicer_python(python_executable: Path | str) -> bool:
     """True when the interpreter is Slicer's own (PythonSlicer, python-real or a path inside a Slicer install)."""
     path = Path(python_executable).expanduser().absolute()
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        if is_macos_arm64_python(path):
+            return False
+    except Exception:
+        pass
     # C9: a virtualenv is never Slicer's Python, even under a folder named like "Slicer-envs".
     in_venv = (path.parent.parent / "pyvenv.cfg").is_file()
     return (path.name.lower() in SLICER_PYTHON_NAMES
@@ -643,7 +650,7 @@ def fsl_root_from_bin_dir(bin_dir: Path | str) -> Path:
 
 
 def _default_slicer_python() -> Optional[Path]:
-    # SPEC-GAP: B3 says "PythonSlicer" but not how to find it; use the running interpreter's Slicer, else PATH.
+    # SPEC-GAP: B3 says "PythonSlicer" but not how to find it; use the running interpreter's Slicer, else SLICER_HOME/PATH.
     executable = Path(sys.executable)
     if executable.name.lower() in {"pythonslicer", "pythonslicer.exe"}:
         return executable
@@ -652,6 +659,17 @@ def _default_slicer_python() -> Optional[Path]:
             found_py = find_pythonslicer(folder)
             if found_py is not None:
                 return found_py
+    for env_key in ("SLICER_HOME", "Slicer_HOME", "SLICERDSPACE_SLICER_HOME"):
+        home_val = os.environ.get(env_key, "").strip()
+        if home_val:
+            found_py = find_pythonslicer(home_val)
+            if found_py is not None:
+                return found_py
+    launcher_val = os.environ.get("SLICERDSPACE_SLICER_EXECUTABLE", "").strip()
+    if launcher_val:
+        found_py = find_pythonslicer(Path(launcher_val).expanduser().parent)
+        if found_py is not None:
+            return found_py
     found = shutil.which("PythonSlicer")
     return Path(found) if found else None
 

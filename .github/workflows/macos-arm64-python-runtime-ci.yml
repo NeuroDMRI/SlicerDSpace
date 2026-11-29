@@ -1,0 +1,183 @@
+name: macOS arm64 Python runtime build & real Slicer verification (branch-safe)
+
+# Builds python-runtime-darwin-arm64.tar.gz as a workflow artifact ONLY (never
+# modifies live GitHub Releases or update_manifest.json) and verifies it end-to-end
+# inside REAL stock 3D Slicer 5.10.0 and 5.12.4 on Apple Silicon macos-15.
+
+on:
+  workflow_dispatch:
+    inputs:
+      slicer_versions:
+        description: 'JSON array of stock 3D Slicer versions to verify on macos-15'
+        required: false
+        type: string
+        default: '["5.10.0","5.12.4"]'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-arm64-python-rt-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: '1'
+  PYTHONNOUSERSITE: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build-runtime:
+    name: Build & self-test python-darwin-arm64 (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Show runner info
+        shell: bash
+        run: |
+          uname -a
+          sw_vers
+          df -h .
+
+      - name: Build & relocate-test python-runtime-darwin-arm64.tar.gz
+        shell: bash
+        run: |
+          python3 scripts/build_macos_arm64_python_runtime.py \
+            --work-dir "${{ runner.temp }}/pyrt-work" \
+            --out-dir "${{ runner.temp }}/pyrt-out"
+          ls -lh "${{ runner.temp }}/pyrt-out"
+          cat "${{ runner.temp }}/pyrt-out/python-runtime-manifest.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-runtime-darwin-arm64
+          path: |
+            ${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz
+            ${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz.sha256
+            ${{ runner.temp }}/pyrt-out/python-runtime-manifest.json
+          retention-days: 14
+
+  verify-real-slicer:
+    name: Verify real stock Slicer ${{ matrix.slicer }} (macos-15)
+    needs: [build-runtime]
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slicer: ${{ fromJson(inputs.slicer_versions || '["5.10.0","5.12.4"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Ensure Rosetta 2 is available for stock x86_64 Slicer
+        shell: bash
+        run: |
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "Rosetta 2 already available"
+          else
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          arch -x86_64 /usr/bin/true && echo "x86_64 Rosetta OK"
+
+      - name: Cache stock Slicer download
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/slicer-dl
+          key: slicer-dl-macos-15-${{ matrix.slicer }}
+
+      - name: Download & install stock 3D Slicer ${{ matrix.slicer }}
+        id: slicer
+        shell: bash
+        run: python3 .github/scripts/ci_install_slicer.py --version "${{ matrix.slicer }}"
+
+      - name: Download built python-runtime-darwin-arm64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: python-runtime-darwin-arm64
+          path: ${{ runner.temp }}/offline-runtime
+
+      - name: Install v1.0.0 macOS base package and overlay branch code (read-only on live release)
+        id: install
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLICER_HOME: ${{ steps.slicer.outputs.slicer_home }}
+        run: |
+          MINOR=$(echo "${{ matrix.slicer }}" | cut -d. -f1,2)
+          BASE_DIR="${{ runner.temp }}/v100-base"
+          mkdir -p "$BASE_DIR"
+          gh release download v1.0.0 --repo "$GITHUB_REPOSITORY" \
+            --pattern "SlicerDSpace-v1.0.0-macOS-arm64.tar.gz" \
+            --dir "$BASE_DIR"
+          EXT_STAGE="${{ runner.temp }}/installed-ext"
+          mkdir -p "$EXT_STAGE"
+          tar -xzf "$BASE_DIR/SlicerDSpace-v1.0.0-macOS-arm64.tar.gz" -C "$EXT_STAGE"
+          OLD_EXT=$(find "$EXT_STAGE" -maxdepth 6 -type d -name "SlicerDSpace" -exec test -d "{}/bundled-runtimes" \; -print | head -n 1)
+          if [ -z "$OLD_EXT" ]; then
+            echo "::error::Could not locate unpacked SlicerDSpace extension root"
+            exit 1
+          fi
+          echo "Found v1.0.0 extension root: $OLD_EXT"
+          # Overlay branch code into the extension's qt-scripted-modules directory matching Slicer's version.
+          QT_DIR=$(find "$OLD_EXT/lib" -maxdepth 3 -type d -name "qt-scripted-modules" | head -n 1)
+          echo "Overlaying branch code into: $QT_DIR"
+          python3 - "$PWD" "$QT_DIR" <<'PY'
+          import shutil, sys
+          from pathlib import Path
+          from scripts.extension_runtime.runtime_resources import runtime_files
+
+          repo = Path(sys.argv[1]).resolve()
+          qt_dir = Path(sys.argv[2]).resolve()
+          shutil.rmtree(qt_dir, ignore_errors=True)
+          qt_dir.mkdir(parents=True, exist_ok=True)
+          for rel in runtime_files(repo):
+              dst = qt_dir / rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(repo / rel, dst)
+          print(f"Overlaid {len(runtime_files(repo))} branch runtime files into {qt_dir}")
+          PY
+          echo "module_dir=$QT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Run real stock Slicer ${{ matrix.slicer }} E2E verification (incremental update + doctor + DTI + PyTorch)
+        shell: bash
+        env:
+          SLICER_EXE: ${{ steps.slicer.outputs.slicer_exe }}
+          SLICERDSPACE_MODULE_DIR: ${{ steps.install.outputs.module_dir }}
+          SLICERDSPACE_OFFLINE_RUNTIME_DIR: ${{ runner.temp }}/offline-runtime
+          SLICERDSPACE_PYTHON_RUNTIME_MANIFEST_OVERRIDE: ${{ runner.temp }}/offline-runtime/python-runtime-manifest.json
+          SLICERDSPACE_E2E_REPORT: ${{ runner.temp }}/e2e-report-${{ matrix.slicer }}.json
+        run: |
+          "$SLICER_EXE" --no-main-window --no-splash \
+            --additional-module-paths "$SLICERDSPACE_MODULE_DIR" \
+            --python-script "$PWD/Testing/Python/macos_arm64_slicer_e2e_verify.py"
+          cat "$SLICERDSPACE_E2E_REPORT"
+
+      - name: Run unit tests on macos-15
+        shell: bash
+        env:
+          PYTHONPATH: ".:Testing/Python"
+        run: |
+          python3 -m unittest discover -s Testing/Python -p "test_macos_arm64_python_runtime.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_component_updater.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_code_updater.py" -v
+          python3 -m unittest discover -s Testing/Python -p "test_external_process.py" -v
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report-slicer-${{ matrix.slicer }}
+          path: ${{ runner.temp }}/e2e-report-${{ matrix.slicer }}.json
+          retention-days: 14

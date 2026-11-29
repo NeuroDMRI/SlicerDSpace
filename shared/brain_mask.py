@@ -102,9 +102,17 @@ _pnl_native_python_problem = ""  # B7: why the last `_pnl_native_python()` call 
 
 
 def _pnl_native_python() -> Optional[Path]:
-    """PythonSlicer for the A1 subprocess, found as for ``teem_dti.py``; None outside a Slicer Python."""
+    """Python interpreter for the A1 subprocess (native arm64 Python on Apple Silicon macOS, else PythonSlicer)."""
     global _pnl_native_python_problem
     _pnl_native_python_problem = ""
+    try:
+        from shared.macos_python_runtime import resolve_macos_arm64_python
+
+        arm64_py = resolve_macos_arm64_python()
+        if arm64_py is not None:
+            return arm64_py
+    except Exception:
+        pass
     try:
         # Imported here: shared.pipeline imports this module.
         from shared.pipeline import resolve_pythonslicer_executable

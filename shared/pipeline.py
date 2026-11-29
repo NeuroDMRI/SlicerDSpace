@@ -153,8 +153,25 @@ def _lock_log(log: Optional[Callable[[str], None]]) -> Optional[Callable[[str], 
     return (lambda message: _emit("[Shared] " + message, log)) if log else None
 
 
+def _external_slicer_home_allowed() -> bool:
+    if os.environ.get("SLICERDSPACE_ALLOW_EXTERNAL_SLICER_HOME") == "1":
+        return True
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        return is_macos_arm64_python(sys.executable)
+    except Exception:
+        return False
+
+
 def _require_slicer() -> None:
     if SLICER_IMPORT_ERROR is not None or slicer is None:
+        if _external_slicer_home_allowed():
+            try:
+                _resolve_slicer_home()
+                return
+            except RuntimeError:
+                pass
         raise RuntimeError("Shared DTI bundle generation requires the Slicer Python environment.") from SLICER_IMPORT_ERROR
 
 
@@ -176,7 +193,14 @@ def _slicer_home_candidates() -> list[Path]:
     if launcher:
         candidates.append(Path(launcher).expanduser().resolve().parent)
     executable = Path(sys.executable).expanduser().resolve()
-    if executable.stem.lower() in {"python-real", "pythonslicer", "python"}:
+    is_external_arm64_py = False
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        is_external_arm64_py = is_macos_arm64_python(executable)
+    except Exception:
+        pass
+    if not is_external_arm64_py and executable.stem.lower() in {"python-real", "pythonslicer", "python"}:
         if executable.parent.parent.name == "Python" and executable.parent.parent.parent.name == "lib":
             candidates.append(executable.parent.parent.parent.parent)
         candidates.append(executable.parent.parent)
@@ -866,12 +890,16 @@ def _get_cli_executable(module_name: str) -> str:
 
 def resolve_launcher_executable() -> str:
     _require_slicer()
-    if hasattr(slicer, "app"):
+    if slicer is not None and hasattr(slicer, "app"):
         launcher = getattr(slicer.app, "launcherExecutableFilePath", None)
         if callable(launcher):
             launcher = launcher()
         if isinstance(launcher, str) and launcher:
             return Path(launcher).resolve().as_posix()
+
+    env_launcher = os.environ.get("SLICERDSPACE_SLICER_EXECUTABLE", "").strip()
+    if env_launcher and Path(env_launcher).expanduser().is_file():
+        return Path(env_launcher).expanduser().resolve().as_posix()
 
     slicer_home = _resolve_slicer_home()
     for fallback in (
@@ -932,6 +960,14 @@ def native_tensor_command(pythonslicer, dwi_header, tensor, baseline, enumeratio
 
 def build_cli_environment(cli_executable: str) -> dict[str, str]:
     env = os.environ.copy()
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        if is_macos_arm64_python(sys.executable) and not is_macos_arm64_python(cli_executable):
+            for key in ("PYTHONHOME", "PYTHONPATH", "PYTHONEXECUTABLE", "SLICERDSPACE_BUNDLED_SITE_PACKAGES"):
+                env.pop(key, None)
+    except Exception:
+        pass
     requested = env.get("OMP_NUM_THREADS", "")
     if (not env.get("ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS")
             and requested.isdecimal() and int(requested) > 0):
@@ -974,6 +1010,8 @@ def build_cli_environment(cli_executable: str) -> dict[str, str]:
         )
         runtime_root = next((root for root in bounded_parents(Path(sys.executable).resolve())
                              if any(root.glob("lib/Slicer-*"))), None)
+        if runtime_root is None:
+            runtime_root = next((root for root in _slicer_home_candidates() if any(root.glob("lib/Slicer-*"))), None)
         belongs_to_slicer = (
             (runtime_root is not None and runtime_root in cli_path.parents)
             or (installed_ext_root is not None and installed_ext_root in cli_path.parents)
@@ -1027,16 +1065,17 @@ def _cli_search_dirs() -> tuple[Path, ...]:
                 candidates.append(path.resolve())
     # Extension Manager/development paths need not live under SLICER_HOME.
     # PythonQt exposes searchPaths as a property on some Slicer versions.
-    try:
-        factory = slicer.app.moduleManager().factoryManager()
-        paths = getattr(factory, 'searchPaths', ())
-        paths = paths() if callable(paths) else paths
-        for value in paths:
-            path = Path(str(value))
-            if path.is_dir() and path.resolve() not in candidates:
-                candidates.append(path.resolve())
-    except (AttributeError, TypeError, RuntimeError):
-        pass
+    if slicer is not None and hasattr(slicer, "app"):
+        try:
+            factory = slicer.app.moduleManager().factoryManager()
+            paths = getattr(factory, 'searchPaths', ())
+            paths = paths() if callable(paths) else paths
+            for value in paths:
+                path = Path(str(value))
+                if path.is_dir() and path.resolve() not in candidates:
+                    candidates.append(path.resolve())
+        except (AttributeError, TypeError, RuntimeError):
+            pass
     return tuple(candidates)
 
 

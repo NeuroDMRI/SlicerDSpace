@@ -44,7 +44,14 @@ class SegmentationLogicMixin:
         subject_id: Optional[str] = None,
     ) -> None:
         self._ensure_ddseg_on_path()
-        python_slicer = resolve_pythonslicer_executable()
+        arm64_py = None
+        try:
+            from shared.macos_python_runtime import resolve_macos_arm64_python
+
+            arm64_py = resolve_macos_arm64_python()
+        except Exception:
+            arm64_py = None
+        python_slicer = str(arm64_py) if arm64_py is not None else resolve_pythonslicer_executable()
         resolved_device = resolve_auto_torch_device(device or "auto", Path(python_slicer))
         self.log(f"[DDSeg] Using torch device: {resolved_device} (requested: {device or 'auto'})")
 
@@ -125,9 +132,13 @@ class SegmentationLogicMixin:
             cmd.extend(["--slicer-ext", slicer_ext.expanduser().resolve().as_posix()])
 
         self.log(f"[DDSeg] Running in PythonSlicer subprocess: {' '.join(cmd)}")
-        child_env = os.environ.copy()
         if is_slicer_python(python_slicer):
+            child_env = os.environ.copy()
             inject_bundled_python_env(child_env, python_executable=python_slicer)
+        else:
+            from shared.external_process import python_tool_environment
+
+            child_env = python_tool_environment(python_slicer)
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,

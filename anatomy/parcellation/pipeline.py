@@ -120,9 +120,13 @@ def _run_ddsurfer_pred(
         sys.argv = argv_backup
 
     normalized_device = (device or "auto").strip().lower() or "auto"
+    from shared.macos_python_runtime import auto_mps_allowed
+
     options.require_cuda = normalized_device == "cuda" or normalized_device.startswith("cuda:")
     options.require_mps = normalized_device in {"mps", "mps:0"}
-    options.use_mps = normalized_device in {"auto", "mps", "mps:0"}
+    options.use_mps = normalized_device in {"mps", "mps:0"} or (
+        normalized_device == "auto" and auto_mps_allowed()
+    )
     if normalized_device == "cpu":
         options.no_cuda = True
         options.gpu = "-1"

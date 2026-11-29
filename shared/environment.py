@@ -1185,8 +1185,19 @@ def _apply_default_python(
     specs: Iterable[DependencySpec],
     python_executable: Optional[Path],
     python_path_entries: Iterable[Path] = (),
+    *,
+    slicer_python_executable: Optional[Path] = None,
 ) -> tuple[DependencySpec, ...]:
     default_python = _resolve_interpreter(python_executable)
+    slicer_python = _resolve_interpreter(slicer_python_executable)
+    default_is_arm64_rt = False
+    if default_python is not None:
+        try:
+            from shared.macos_python_runtime import is_macos_arm64_python
+
+            default_is_arm64_rt = is_macos_arm64_python(default_python)
+        except Exception:
+            default_is_arm64_rt = False
     default_python_paths = tuple(
         dict.fromkeys(path.expanduser().resolve() for path in python_path_entries if path)
     )
@@ -1196,8 +1207,15 @@ def _apply_default_python(
     for spec in specs:
         if spec.kind in {"python", "device"}:
             spec_python = _resolve_interpreter(spec.python_executable)
-            uses_default_python = spec_python is None or spec_python == default_python
-            inherited_python_paths = default_python_paths if uses_default_python else ()
+            if spec.key == "python:slicer.util" and default_is_arm64_rt and spec_python is None:
+                # ``slicer.util`` only exists inside Slicer's own PythonSlicer, never in the
+                # standalone macOS arm64 worker runtime.
+                target_python = slicer_python
+                inherited_python_paths = ()
+            else:
+                target_python = spec_python or default_python
+                uses_default_python = spec_python is None or spec_python == default_python
+                inherited_python_paths = default_python_paths if uses_default_python else ()
             updated.append(
                 DependencySpec(
                     key=spec.key,
@@ -1208,7 +1226,7 @@ def _apply_default_python(
                     python_import=spec.python_import,
                     python_package=spec.python_package,
                     python_install_requirement=spec.python_install_requirement,
-                    python_executable=spec_python or default_python,
+                    python_executable=target_python,
                     python_path_entries=tuple(
                         dict.fromkeys((*inherited_python_paths, *spec.python_path_entries))
                     ),
@@ -1232,6 +1250,18 @@ def _apply_default_python(
 def resolve_config_python_executable(config: EnvironmentDoctorConfig) -> Path:
     from shared.python_environment import resolve_python_executable
 
+    if config.python_executable is None and not str(config.python_environment or "").strip():
+        try:
+            from shared.macos_python_runtime import resolve_macos_arm64_python
+
+            arm64_py = resolve_macos_arm64_python(
+                module_root=config.repo_root,
+                system=_effective_platform_name(config),
+            )
+            if arm64_py is not None:
+                return arm64_py
+        except Exception:
+            pass
     return resolve_python_executable(
         python_executable=config.python_executable,
         python_environment=config.python_environment,
@@ -1669,8 +1699,18 @@ def build_dependency_specs(config: EnvironmentDoctorConfig) -> tuple[DependencyS
                 if slicer_executable is not None:
                     slicer_executable_source = "common path"
             # C3: the author scripts run with the PythonSlicer of the configured Slicer (tractography/wma.py),
-            # so probe that interpreter; fall back to the doctor's Python when it cannot be resolved.
+            # so probe that interpreter; on Apple Silicon macOS with bundled python-darwin-arm64, native WMA
+            # Python stages run in python-darwin-arm64 instead of Slicer's x86_64 Python.
             wma_python = _pythonslicer_next_to(slicer_executable, native_wma=native_wma)
+            if native_wma and platform_name == "Darwin":
+                try:
+                    from shared.macos_python_runtime import resolve_macos_arm64_python
+
+                    arm64_py = resolve_macos_arm64_python(module_root=config.repo_root, system=platform_name)
+                    if arm64_py is not None:
+                        wma_python = arm64_py
+                except Exception:
+                    pass
             wma_packages = (("joblib", "joblib"), ("scipy", "scipy"), ("xlrd", "xlrd"),
                             ("matplotlib", "matplotlib"), ("pandas", "pandas"),
                             ("PIL", "Pillow"), ("statsmodels", "statsmodels"))
@@ -1857,6 +1897,17 @@ def build_dependency_specs(config: EnvironmentDoctorConfig) -> tuple[DependencyS
                 )
             auto_darwin_tractcloud_python = False
             if tractcloud_python is None and platform_name == "Darwin":
+                try:
+                    from shared.macos_python_runtime import resolve_macos_arm64_python
+
+                    arm64_py = resolve_macos_arm64_python(module_root=config.repo_root, system=platform_name)
+                    if arm64_py is not None:
+                        tractcloud_python = arm64_py
+                        tractcloud_python_source = "bundled Apple Silicon arm64 Python runtime"
+                        auto_darwin_tractcloud_python = True
+                except Exception:
+                    pass
+            if tractcloud_python is None and platform_name == "Darwin":
                 from shared.backend_sources import default_darwin_arm64_tractcloud_python, needs_darwin_arm64_tractcloud_python
                 if needs_darwin_arm64_tractcloud_python():
                     tractcloud_python = default_darwin_arm64_tractcloud_python()
@@ -1960,12 +2011,22 @@ def build_dependency_specs(config: EnvironmentDoctorConfig) -> tuple[DependencyS
                 _setting(specs, target=target, key="tractcloud_data_dir", label="TractCloud inference resources",
                          group="tractcloud", notes="Prepare the selected environment to download verified inference resources, or configure an existing TractCloud data directory.")
 
+    resolved_default_python = resolve_config_python_executable(config)
+    slicer_python_for_util: Optional[Path] = None
+    try:
+        from shared.macos_python_runtime import is_macos_arm64_python
+
+        if is_macos_arm64_python(resolved_default_python):
+            slicer_python_for_util = _doctor_pythonslicer(config)
+    except Exception:
+        pass
     return tuple(
         sorted(
             _apply_default_python(
                 specs.values(),
-                resolve_config_python_executable(config),
+                resolved_default_python,
                 config.python_path_entries,
+                slicer_python_executable=slicer_python_for_util,
             ),
             key=lambda item: item.key,
         )
@@ -2399,10 +2460,18 @@ def _runtime_compatibility_statuses(
     """F3, D4 and D8: blocking rows for a skipped bundle, a torch/NumPy ABI mismatch and a Slicer NumPy below the floor."""
     specs = tuple(specs)
     rows: list[DependencyStatus] = []
+    from shared.macos_python_runtime import is_macos_arm64_host, is_macos_arm64_python, resolve_macos_arm64_python
+
+    non_slicer_python_specs = [
+        spec for spec in specs if spec.kind == "python" and spec.key != "python:slicer.util"
+    ]
+    all_workers_arm64_rt = bool(non_slicer_python_specs) and all(
+        is_macos_arm64_python(spec.python_executable) for spec in non_slicer_python_specs
+    )
     python_targets = tuple(dict.fromkeys(target for spec in specs if spec.kind == "python" for target in spec.targets))
     from shared.bundled_python import activation_problem
 
-    problem = activation_problem()
+    problem = None if all_workers_arm64_rt else activation_problem()
     if problem and python_targets:
         reason, fix = _reason_and_fix(problem)  # b2-os: the row text shows the reason once and the action once
         rows.append(DependencyStatus(
@@ -2423,26 +2492,33 @@ def _runtime_compatibility_statuses(
         if probe.get("abi_mismatch"):
             numpy_version = probe.get("numpy_version") or "unknown"
             message = f"PyTorch cannot exchange arrays with NumPy {numpy_version} in this Slicer."
+            abi_hint = "Reinstall the SlicerDSpace package for this Slicer."
+            if is_macos_arm64_host() and resolve_macos_arm64_python() is None:
+                abi_hint = (
+                    "Click 'Check for updates' to install the macOS Apple Silicon arm64 Python runtime "
+                    "for Slicer 5.12+, or reinstall the SlicerDSpace package."
+                )
             rows.append(DependencyStatus(
                 key="torch_numpy_abi", kind="setting", label="PyTorch and NumPy compatibility",
                 status="missing", required=True, targets=targets,
                 details={"notes": message, "error": probe.get("error"), "numpy_version": numpy_version,
                          "torch_version": probe.get("torch_version"), "detected_source": "torch.from_numpy probe"},
-                install_hint="Reinstall the SlicerDSpace package for this Slicer.",
+                install_hint=abi_hint,
                 install_group="slicerdspace-package",
             ))
-        floor = _bundle_runtime_numpy_floor()
-        if floor and _numpy_below_floor(probe.get("numpy_version"), floor):
-            message = (f"Slicer's NumPy {probe['numpy_version']} is older than the NumPy {floor} that the bundled "
-                       "packages need.")
-            rows.append(DependencyStatus(
-                key="slicer_numpy_floor", kind="setting", label="Slicer NumPy version",
-                status="missing", required=True, targets=targets,
-                details={"notes": message, "numpy_version": probe["numpy_version"], "numpy_minimum": floor,
-                         "detected_source": "python-runtime.json"},
-                install_hint=f"Use a Slicer release that ships NumPy {floor} or newer.",
-                install_group="slicerdspace-package",
-            ))
+        if not is_macos_arm64_python(python_executable):
+            floor = _bundle_runtime_numpy_floor()
+            if floor and _numpy_below_floor(probe.get("numpy_version"), floor):
+                message = (f"Slicer's NumPy {probe['numpy_version']} is older than the NumPy {floor} that the bundled "
+                           "packages need.")
+                rows.append(DependencyStatus(
+                    key="slicer_numpy_floor", kind="setting", label="Slicer NumPy version",
+                    status="missing", required=True, targets=targets,
+                    details={"notes": message, "numpy_version": probe["numpy_version"], "numpy_minimum": floor,
+                             "detected_source": "python-runtime.json"},
+                    install_hint=f"Use a Slicer release that ships NumPy {floor} or newer.",
+                    install_group="slicerdspace-package",
+                ))
     return tuple(rows)
 
 
@@ -2545,14 +2621,17 @@ def resolve_auto_torch_device(
                                ". Fix that runtime or explicitly choose CPU; no silent CPU fallback.")
         usable = details.get("usable_indices")
         resolved = "cpu"
+        from shared.macos_python_runtime import auto_mps_allowed
+
+        mps_auto_ok = bool(details.get("mps_available") is True) and auto_mps_allowed(python_executable)
         if isinstance(usable, list):
             if usable:
                 resolved = f"cuda:{int(usable[0])}"
-            elif details.get("mps_available") is True:
+            elif mps_auto_ok:
                 resolved = "mps"
         elif available and int(details.get("device_count") or 0) > 0:
             resolved = "cuda:0"
-        elif details.get("mps_available") is True:
+        elif mps_auto_ok:
             resolved = "mps"
         if not tuple(python_path_entries):
             python_path = python_executable or Path(sys.executable)

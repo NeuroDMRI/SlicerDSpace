@@ -75,7 +75,13 @@ TRACTCLOUD_COMPAT_BOOTSTRAP = (
     "cuda_ok = bool(torch.cuda.is_available()) if requested not in ('cpu', 'mps') else False\n"
     "_mps_mod = getattr(getattr(torch, 'backends', None), 'mps', None)\n"
     "_mps_fn = getattr(_mps_mod, 'is_available', None)\n"
-    "mps_ok = bool(callable(_mps_fn) and _mps_fn() is True) if (requested in ('auto', 'mps') and not cuda_ok) else False\n"
+    "_allow_auto_mps = True\n"
+    "try:\n"
+    "    from shared.macos_python_runtime import auto_mps_allowed as _tc_auto_mps_allowed\n"
+    "    _allow_auto_mps = bool(_tc_auto_mps_allowed(sys.executable))\n"
+    "except Exception:\n"
+    "    pass\n"
+    "mps_ok = bool(callable(_mps_fn) and _mps_fn() is True) if ((requested == 'mps' or (requested == 'auto' and _allow_auto_mps)) and not cuda_ok) else False\n"
     "if _req_is_cuda and not cuda_ok:\n"
     "    raise RuntimeError('TractCloud CUDA requested but unavailable in its selected Python')\n"
     "if _req_cuda_idx is not None:\n"
@@ -247,6 +253,15 @@ def resolve_tractcloud_python(python_executable: Optional[Path] = None) -> Path:
         if not candidate.is_file():
             raise FileNotFoundError(f"TractCloud Python executable not found: {candidate}")
         return candidate
+
+    try:
+        from shared.macos_python_runtime import resolve_macos_arm64_python
+
+        arm64_py = resolve_macos_arm64_python()
+        if arm64_py is not None:
+            return arm64_py
+    except Exception:
+        pass
 
     from shared.backend_sources import available_darwin_arm64_tractcloud_python, needs_darwin_arm64_tractcloud_python
     if needs_darwin_arm64_tractcloud_python():

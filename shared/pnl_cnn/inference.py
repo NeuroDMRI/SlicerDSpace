@@ -21,7 +21,19 @@ def select_device(requested="auto"):
     if requested not in ("auto", "cpu", "cuda", "mps"):
         raise ValueError("Device must be auto, cpu, cuda or mps")
     cuda_ok = requested != "cpu" and requested != "mps" and torch.cuda.is_available()
-    mps_ok = requested != "cpu" and requested != "cuda" and not cuda_ok and _is_mps_available(torch)
+    allow_auto_mps = True
+    if requested == "auto":
+        try:
+            from shared.macos_python_runtime import auto_mps_allowed
+
+            allow_auto_mps = bool(auto_mps_allowed())
+        except Exception:
+            allow_auto_mps = True
+    mps_ok = (
+        (requested == "mps" or (requested == "auto" and allow_auto_mps))
+        and not cuda_ok
+        and _is_mps_available(torch)
+    )
     if requested == "cuda" and not cuda_ok:
         raise RuntimeError("CUDA requested but unavailable in the selected PyTorch runtime")
     if requested == "mps" and not mps_ok:

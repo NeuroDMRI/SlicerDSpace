@@ -306,6 +306,7 @@ def build_components_manifest(repo_root: Path | None = None) -> dict[str, Any]:
         pass
 
     surface_runtimes: list[dict[str, Any]] = []
+    python_runtimes: list[dict[str, Any]] = []
     if surface_bundles_path.is_file():
         try:
             sdata = json.loads(surface_bundles_path.read_text(encoding="utf-8"))
@@ -314,6 +315,19 @@ def build_components_manifest(repo_root: Path | None = None) -> dict[str, Any]:
                     surface_runtimes.append(dict(item))
         except Exception:
             pass
+    try:
+        from shared.macos_python_runtime import python_runtime_bundle_records
+
+        for item in python_runtime_bundle_records(root):
+            if (
+                isinstance(item, dict)
+                and item.get("published")
+                and len(str(item.get("sha256") or "").strip()) == 64
+                and str(item.get("url") or "").strip()
+            ):
+                python_runtimes.append(dict(item))
+    except Exception:
+        pass
 
     native_runtimes: list[dict[str, Any]] = []
     if native_bundles_path.is_file():
@@ -342,6 +356,7 @@ def build_components_manifest(repo_root: Path | None = None) -> dict[str, Any]:
             "surface": surface_runtimes,
             "ukf_standalone": [dict(x) for x in STANDALONE_UKF_SPECS],
             "native": native_runtimes,
+            "python_runtime": python_runtimes,
         },
     }
 
@@ -751,6 +766,99 @@ def scan_component_updates(
                     "record": dict(nrec),
                 }
             )
+
+    # 4d. Standalone macOS Apple Silicon arm64 Python runtime (incremental upgrade for Slicer 5.10/5.12+).
+    if (
+        sys_name == "Darwin"
+        and arch == "arm64"
+        and not os.environ.get("SLICERDSPACE_MACOS_ARM64_PYTHON")
+        and os.environ.get("SLICERDSPACE_DISABLE_MACOS_ARM64_PYTHON", "").strip().lower() not in {"1", "true", "yes", "on"}
+    ):
+        py_rec = next(
+            (
+                r
+                for r in (runtimes_spec.get("python_runtime") or ())
+                if r.get("system") == "Darwin"
+                and str(r.get("machine") or "").lower() in {"arm64", "aarch64"}
+                and r.get("published")
+                and len(str(r.get("sha256") or "").strip()) == 64
+                and str(r.get("url") or "").strip()
+            ),
+            None,
+        )
+        if py_rec is not None:
+            min_macos = str(py_rec.get("min_macos") or "").strip()
+            macos_ok = True
+            if min_macos:
+                cur_mac = _macos_version_tuple()
+                req_parts = [int(x) for x in min_macos.split(".")[:2]]
+                req_mac = (req_parts[0], req_parts[1] if len(req_parts) > 1 else 0)
+                if cur_mac is not None and cur_mac < req_mac:
+                    macos_ok = False
+            if macos_ok:
+                from shared.macos_python_runtime import (
+                    RUNTIME_DIR_NAME,
+                    default_user_python_runtime_dir,
+                    is_valid_python_runtime_dir,
+                )
+
+                dir_name = str(py_rec.get("dir_name") or RUNTIME_DIR_NAME)
+                py_cands: list[Path] = []
+                for rt_root in bundled_rt_roots:
+                    if (rt_root / dir_name).is_dir():
+                        py_cands.append(rt_root / dir_name)
+                try:
+                    user_py = default_user_python_runtime_dir().expanduser().resolve()
+                    if user_py.is_dir() and user_py not in py_cands:
+                        py_cands.append(user_py)
+                except Exception:
+                    pass
+                ext_root = _extension_container_root(resolved_module)
+                has_packaged_layout = bool(
+                    bundled_rt_roots
+                    or bundled_model_roots
+                    or (ext_root is not None and (ext_root / "bundled-python").is_dir())
+                    or (resolved_module / "bundled-python").is_dir()
+                    or py_cands
+                    or os.environ.get("SLICERDSPACE_FORCE_PYTHON_RUNTIME_UPDATE") == "1"
+                )
+                if has_packaged_layout:
+                    exp_sha = str(py_rec.get("sha256") or "").strip().lower()
+                    exp_recipe = str(py_rec.get("recipe_sha256") or "").strip().lower()
+                    py_up_to_date = False
+                    for cand in py_cands:
+                        if not is_valid_python_runtime_dir(cand):
+                            continue
+                        try:
+                            stamp = cand / ".slicerdspace_archive_sha256"
+                            if stamp.is_file():
+                                stamp_sha = stamp.read_text(encoding="utf-8").strip().lower()
+                                if stamp_sha == exp_sha:
+                                    py_up_to_date = True
+                                    break
+                                continue
+                            rt_meta = json.loads((cand / "python-runtime.json").read_text(encoding="utf-8"))
+                            meta_arc_sha = str(rt_meta.get("archive_sha256") or "").strip().lower()
+                            if meta_arc_sha and meta_arc_sha == exp_sha:
+                                py_up_to_date = True
+                                break
+                            meta_recipe = str(rt_meta.get("recipe_sha256") or "").strip().lower()
+                            if exp_recipe and meta_recipe == exp_recipe and not meta_arc_sha:
+                                py_up_to_date = True
+                                break
+                        except Exception:
+                            continue
+                    if not py_up_to_date:
+                        updates.append(
+                            {
+                                "kind": "python_runtime",
+                                "id": f"runtime:{dir_name}",
+                                "size_bytes": int(py_rec.get("bytes") or 0),
+                                "sha256": exp_sha,
+                                "url": str(py_rec.get("url") or ""),
+                                "record": dict(py_rec),
+                            }
+                        )
 
     return updates
 
@@ -1304,6 +1412,94 @@ def apply_component_updates(
                         shutil.rmtree(win_fs_path(target_root / folder_name), ignore_errors=True)
                 install_bundle(rec, archive=dl_arc, root=target_root, accept_terms=True)
                 win_fs_path(dl_arc).unlink(missing_ok=True)
+                updated_ids.append(str(item["id"]))
+
+            elif kind == "python_runtime":
+                import subprocess as _subprocess
+                import sys as _sys
+                from shared.external_process import external_python_environment
+                from shared.macos_python_runtime import (
+                    METADATA_FILE,
+                    RUNTIME_DIR_NAME,
+                    _clear_quarantine_once,
+                    default_user_python_runtime_dir,
+                    is_valid_python_runtime_dir,
+                )
+
+                rec = dict(item["record"])
+                dir_name = str(rec.get("dir_name") or RUNTIME_DIR_NAME)
+                dl_arc = tmp_work / PurePosixPath(str(rec.get("url") or f"{dir_name}.tar.gz")).name
+                _download_verified_stream(
+                    [str(rec["url"])],
+                    dl_arc,
+                    expected_sha256=str(rec["sha256"]),
+                    expected_size=item_size,
+                    offline_dir=resolved_offline,
+                    mirror_prefix=mirror_prefix,
+                    proxy_url=proxy_url,
+                    urlopen_fn=urlopen_fn,
+                    timeout=max(int(timeout), 600),
+                    on_bytes=_report_item_bytes,
+                )
+                if phase_callback is not None:
+                    phase_callback("applying")
+
+                writable_bundled = next((r for r in bundled_rt_roots if _is_writable_dir(r)), None)
+                if writable_bundled is not None:
+                    target_dir = writable_bundled / dir_name
+                else:
+                    target_dir = default_user_python_runtime_dir().expanduser().resolve()
+                target_dir.parent.mkdir(parents=True, exist_ok=True)
+                stage_py = target_dir.parent / f".stage_python_rt_{os.getpid()}"
+                shutil.rmtree(win_fs_path(stage_py), ignore_errors=True)
+                stage_py.mkdir(parents=True, exist_ok=True)
+                try:
+                    _extract_archive_clean(dl_arc, stage_py, "tar.gz")
+                    entries = [c for c in stage_py.iterdir()]
+                    if (stage_py / dir_name / METADATA_FILE).is_file():
+                        inner = stage_py / dir_name
+                    elif len(entries) == 1 and entries[0].is_dir() and (entries[0] / METADATA_FILE).is_file():
+                        inner = entries[0]
+                    else:
+                        inner = stage_py
+                    if not is_valid_python_runtime_dir(
+                        inner,
+                        require_macho_arm64=(
+                            _sys.platform == "darwin"
+                            and os.environ.get("SLICERDSPACE_SKIP_PYTHON_RUNTIME_SMOKE") != "1"
+                        ),
+                    ):
+                        raise RuntimeError(f"Extracted macOS arm64 Python runtime is incomplete or invalid: {inner}")
+                    _clear_quarantine_once(inner)
+                    if (
+                        _sys.platform == "darwin"
+                        and os.environ.get("SLICERDSPACE_SKIP_PYTHON_RUNTIME_SMOKE") != "1"
+                    ):
+                        smoke_py = inner / "bin" / "python3"
+                        smoke_env = external_python_environment(path_prepend=[smoke_py.parent])
+                        proc = _subprocess.run(
+                            [
+                                str(smoke_py),
+                                "-c",
+                                "import numpy, torch; t = torch.from_numpy(numpy.zeros(1)); assert tuple(t.shape) == (1,)",
+                            ],
+                            env=smoke_env,
+                            capture_output=True,
+                            text=True,
+                            timeout=60,
+                        )
+                        if proc.returncode != 0:
+                            detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+                            raise RuntimeError(
+                                f"Extracted macOS arm64 Python runtime failed torch/NumPy smoke test: {detail}"
+                            )
+                    (inner / ".slicerdspace_archive_sha256").write_text(
+                        str(rec["sha256"]).strip().lower() + "\n", encoding="utf-8"
+                    )
+                    _atomic_swap_directory(inner, target_dir)
+                finally:
+                    shutil.rmtree(win_fs_path(stage_py), ignore_errors=True)
+                    win_fs_path(dl_arc).unlink(missing_ok=True)
                 updated_ids.append(str(item["id"]))
 
             done_so_far += item_size

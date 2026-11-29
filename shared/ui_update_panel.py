@@ -146,7 +146,12 @@ def _sync_idle_texts(owner: Any, *, zh: bool | None = None) -> None:
 
 
 def _invalidate_environment_cache(owner: Any) -> None:
-    for attr in ("_lastEnvironmentCheckResult", "_environmentDoctorResult"):
+    for attr in (
+        "_lastEnvironmentCheckResult",
+        "_environmentDoctorResult",
+        "_lastEnvironmentResult",
+        "_lastEnvironmentSignature",
+    ):
         if hasattr(owner, attr):
             try:
                 setattr(owner, attr, None)

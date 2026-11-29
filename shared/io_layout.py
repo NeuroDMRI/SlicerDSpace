@@ -1258,7 +1258,9 @@ def migrate_subject_output_tree(
                 publish_output_file(src, dest, replace=False)
             published[f"connectome:{dest_name}"] = dest
     # Also publish any scalar metric connectomes (legacy trees only, as above)
-    for cfile in sorted(p for p in legacy_connectome_files if p.is_file() and not p.is_symlink()):
+    # R102: newest first (name as tie-break), as the flat files above; the first one published wins.
+    for cfile in sorted((p for p in legacy_connectome_files if p.is_file() and not p.is_symlink()),
+                        key=lambda p: (-p.stat().st_mtime, str(p))):
         lower = cfile.name.lower()
         if not lower.endswith(".csv") or "-connectome-" not in lower:
             continue

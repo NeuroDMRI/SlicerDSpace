@@ -822,6 +822,8 @@ def collect_input_sources(owner: Any) -> dict[str, str] | None:
     sources = {"kind": str(fields.get("source_kind") or "")}
     for key in INPUT_TILE_KEYS:
         sources[key] = read(key)
+    if getattr(owner, "_inputRestoreSkipped", False) and not any(sources[key] for key in INPUT_TILE_KEYS):
+        return None  # R20: a loaded scene skipped the restore; empty tiles must not replace the stored paths
     return sources
 
 

@@ -159,8 +159,14 @@ def journal_owner_is_running(journal: Dict[str, Any], journal_file: Optional[Pat
     return _journal_age_seconds(journal, journal_file) < OWNER_MAX_AGE_SECONDS
 
 
+def _errno_name(exc: OSError) -> str:
+    import errno
+
+    return errno.errorcode.get(exc.errno, "errno %s" % exc.errno) if exc.errno is not None else type(exc).__name__
+
+
 def acquire_update_lock(module_root: Path) -> Tuple[str, Any]:
-    """Take the interprocess update lock without waiting: ("acquired", handle), ("busy", None) or ("unavailable", None).
+    """Take the interprocess update lock without waiting: ("acquired", handle), ("busy", None) or ("unavailable", errno name).
 
     The OS frees the lock when its process dies, so a killed worker never leaves a stale lock.
     """
@@ -168,8 +174,8 @@ def acquire_update_lock(module_root: Path) -> Tuple[str, Any]:
     lock_path = Path(module_root) / LOCK_FILENAME
     try:
         fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o644)
-    except OSError:
-        return "unavailable", None
+    except OSError as exc:
+        return "unavailable", _errno_name(exc)
     try:
         if os.name == "nt":
             import msvcrt
@@ -188,12 +194,12 @@ def acquire_update_lock(module_root: Path) -> Tuple[str, Any]:
 
         if exc.errno in (errno.EAGAIN, errno.EACCES, getattr(errno, "EDEADLK", -1)):
             return "busy", None
-        return "unavailable", None
+        return "unavailable", _errno_name(exc)
     return "acquired", fd
 
 
 def release_update_lock(handle: Any) -> None:
-    if handle is None:
+    if handle is None or isinstance(handle, str):  # "busy" gives None, "unavailable" gives an errno name
         return
     try:
         if os.name == "nt":

@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from shared.external_process import (
     copy_file_atomic,
+    native_arm64_argv,
     needs_windows_ascii_staging,
     subprocess_no_window_kwargs,
     text_subprocess_kwargs,
@@ -228,7 +229,7 @@ def _run(command: list[str], *, dry_run: bool, cwd: Path | None = None) -> dict[
         return {"command": command, "returncode": None, "stdout": "", "stderr": "", "dry_run": True}
     try:
         completed = subprocess.run(
-            command,
+            native_arm64_argv(command),  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
             cwd=cwd,
             check=False,
             stdout=subprocess.PIPE,

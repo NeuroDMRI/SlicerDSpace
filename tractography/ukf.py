@@ -143,6 +143,11 @@ _VTK_SCAN_CACHE = {}
 def _running_vtk_version():
     """(major, minor) of the VTK in this Slicer, or None when it cannot be read."""
     try:
+        import importlib.util
+
+        # Only a Slicer host has the VTK that a Slicer-built UKF CLI must match; another interpreter's vtk is no evidence.
+        if "slicer" not in sys.modules and importlib.util.find_spec("slicer") is None:
+            return None
         import vtk
 
         return int(vtk.vtkVersion.GetVTKMajorVersion()), int(vtk.vtkVersion.GetVTKMinorVersion())

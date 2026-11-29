@@ -560,10 +560,31 @@ class SegmentationLoaderTest(unittest.TestCase):
         """B1: the eye only sets the node display visibility, so Visibility2D must never be turned off."""
         self.manifest_path = self._manifest()
         self.logic.loadKeyResultsFromManifest(self.manifest_path, automatic=True)
+        from shared.ui_run_history import _toggle_output
+
         segmentation = self._nodes_for(self.parcellation)[0]
-        segmentation.SetDisplayVisibility(True)  # what one Results eye click does
+        self.assertFalse(segmentation.GetDisplayVisibility())
+        with patch.dict(sys.modules, {"slicer": self.fake, "qt": _qt()}):
+            _toggle_output(self._owner(), self._item(self.parcellation))  # R79: the real eye path, one click
         self.assertTrue(segmentation.GetDisplayVisibility())
+        self.assertEqual(self._nodes_for(self.parcellation), [segmentation])  # toggled, not reloaded
         self.assertNotIn(((False,), {}), [(c.args, c.kwargs) for c in segmentation.display.SetVisibility2D.call_args_list])
+
+    def test_r44_ddseg_loaded_in_a_later_poll_hides_the_parcellation_of_an_earlier_poll(self) -> None:
+        """R44: poll 1 loads only DDParcel (shown); poll 2 adds DDSeg, which becomes the label layer and hides it."""
+        self.manifest_path = self._manifest()
+        full = self.manifest_path.read_text()
+        manifest = json.loads(full)
+        manifest["tasks"] = [task for task in manifest["tasks"] if task["name"] == "parcellation.ddparcel"]
+        self.manifest_path.write_text(json.dumps(manifest))
+        self.logic.loadKeyResultsFromManifest(self.manifest_path, automatic=True)
+        segmentation = self._nodes_for(self.parcellation)[0]
+        self.assertTrue(segmentation.GetDisplayVisibility())  # no DDSeg yet: shown
+        self.manifest_path.write_text(full)  # poll 2: the files are unchanged, DDSeg is new
+        result = self.logic.loadKeyResultsFromManifest(self.manifest_path, automatic=True)
+        self.assertEqual(result["view_node_ids"].get("label"), self._nodes_for(self.ddseg)[0].GetID())
+        self.assertEqual(self._nodes_for(self.parcellation), [segmentation])  # reused, not reloaded
+        self.assertFalse(segmentation.GetDisplayVisibility())
 
     def test_b2fix_display_D4_without_ddseg_or_by_hand_the_parcellation_shows_in_2d(self) -> None:
         for case in ("no ddseg", "manual"):

@@ -926,6 +926,30 @@ class RunRequestTest(TempCase):
         self.assertEqual(skipped, ["Skipped FW", "Skipped iFW"])
         self.assertEqual(widget._parameterNode.orchestrationMicrostructureStages, "dti,freewater,ifw")
 
+    def test_r16_a_bad_echo_time_does_not_stop_a_run_that_skips_ifw(self):
+        """R16: the data skips iFW (single shell), so its invalid echo time must not stop the run."""
+        def bad_echo():
+            raise ValueError("iFW echo time must be a number")
+
+        subject = write_subject(self.root / "s1", SINGLE_SHELL)
+        widget = self.build_widget(subject, "dti,freewater,ifw")
+        widget._ifw_echo_time_ms = bad_echo
+        self.click(widget)
+        self.assertEqual(len(self.started), 1, self.status)
+        self.assertFalse([call for call in self.status if "echo time" in " ".join(map(str, call))], self.status)
+
+    def test_r16_a_bad_echo_time_still_stops_a_run_that_keeps_ifw(self):
+        """R16 control: iFW stays in the run (two shells), so the invalid echo time stops it."""
+        def bad_echo():
+            raise ValueError("iFW echo time must be a number")
+
+        subject = write_subject(self.root / "s1", THREE_GROUPS)
+        widget = self.build_widget(subject, "dti,ifw")
+        widget._ifw_echo_time_ms = bad_echo
+        self.click(widget)
+        self.assertEqual(self.started, [])
+        self.assertTrue([call for call in self.status if "echo time" in " ".join(map(str, call))], self.status)
+
     def test_b3_run_request_drops_dki_that_the_acquisition_cannot_run(self):
         subject = write_subject(self.root / "s1", SINGLE_SHELL)  # 6 volumes: too few for DKI
         widget = self.build_widget(subject, "dti,dki")

@@ -259,6 +259,26 @@ class IOLayoutTest(unittest.TestCase):
             )
             self.assertFalse(legacy_metric_dir.exists())
 
+    def test_r102_scalar_metric_connectome_publishes_the_newest_run_not_the_first_by_name(self) -> None:
+        import os
+
+        from shared import migrate_subject_output_tree, subject_layout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subject_root = Path(tmp).resolve() / "100307"
+            base = subject_root / "outputs" / "04_tractography" / "connectome"
+            for run, text, mtime in (("a_old", "older\n", 1_600_000_000), ("b_new", "newer\n", 1_700_000_000)):
+                metric_dir = base / run
+                metric_dir.mkdir(parents=True)
+                csv = metric_dir / f"{run}-connectome-mean_fa.csv"  # "a_old" sorts first by name
+                csv.write_text(text, encoding="utf-8")
+                os.utime(csv, (mtime, mtime))
+
+            migrate_subject_output_tree(subject_root, clean_legacy=True)
+            layout = subject_layout(subject_root)
+
+            self.assertEqual((layout.connectome / "100307_mean_fa.csv").read_text(encoding="utf-8"), "newer\n")
+
     def test_legacy_connectome_root_qc_files_can_be_archived(self) -> None:
         from shared import archive_development_outputs, subject_layout
 

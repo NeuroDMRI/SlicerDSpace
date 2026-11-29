@@ -51,6 +51,7 @@ from shared.ui_environment_panel import (
     optional_backend_widget_style,
     path_status_dependencies,
     python_install_target_text,
+    readiness_blocker_count,
 )
 from shared.ui_prepare_inputs import install_prepare_inputs_panel
 from shared.run_history import manifest_path_for_plan
@@ -867,7 +868,12 @@ class SharedWidgetMixin:
         except Exception as exc:
             self.appendLog(f"[Settings] Shared user config could not be restored: {exc}")
         if not consume_user_defaults_request(node):
+            # R20: the tiles stay empty; collect_input_sources must not save them. A module re-entry after a restore
+            # this session already applied is not a skipped restore (Opus P2): tiles the user cleared must save.
+            if not getattr(self, "_inputRestoreApplied", False):
+                self._inputRestoreSkipped = True
             return
+        self._inputRestoreApplied = True
         from shared.ui_tractography_params import set_node_parameter
 
         with slicer.util.NodeModify(node):
@@ -4999,6 +5005,7 @@ class SharedWidgetMixin:
         except Exception as exc:
             self._mark_unfinished_rows("failed", f"Unable to read manifest: {exc}")
             self._setStatus("error", "Pipeline failed: invalid manifest")
+            set_run_state(self, "failed")  # R22: the state must not stay "running"
             return
         if manifest.get("kind") == "slicerdsurfer_batch_run":
             self._load_background_batch_manifest_result(manifest_path, manifest)
@@ -5006,7 +5013,17 @@ class SharedWidgetMixin:
             set_run_state(self, "failed" if rows_from_batch_manifest(manifest_path, manifest)[1]["failed"] else "completed")
             self._refresh_run_history(select_path=manifest_path)
             return
-        finished_state = run_state_from_manifest_status(str(manifest.get("status") or ""))
+        manifest_status = str(manifest.get("status") or "")
+        if manifest_status in ("", "running", "pending"):
+            # R25: the worker ended but the manifest is still a checkpoint; it is not a completed run.
+            message = "worker ended without a final manifest"
+            self._mark_unfinished_rows("failed", message)
+            self._setStatus("error", f"Pipeline failed: {message}")
+            set_run_state(self, "failed")
+            self._tableShowsLiveRun = False
+            self._refresh_run_history(select_path=manifest_path)
+            return
+        finished_state = run_state_from_manifest_status(manifest_status)
         set_run_state(self, finished_state if finished_state not in {"idle", "running"} else "completed")
         rows, counts = rows_from_single_subject_manifest(manifest)
         blocked = counts["blocked"]
@@ -5409,11 +5426,13 @@ class SharedWidgetMixin:
         except ValueError as exc:
             self._setStatus('error', str(exc))
             return
-        try:
-            ifw_echo_time_ms = self._ifw_echo_time_ms()
-        except ValueError as exc:
-            self._setStatus("error", str(exc))
-            return
+        ifw_echo_time_ms = None
+        if data_skips is None or data_skips[0].ifw:  # R16: a skipped iFW needs no valid echo time
+            try:
+                ifw_echo_time_ms = self._ifw_echo_time_ms()
+            except ValueError as exc:
+                self._setStatus("error", str(exc))
+                return
         self._save_common_user_settings()
 
         self._apply_shared_inputs_to_workflow_fields()
@@ -5739,8 +5758,9 @@ class SharedWidgetMixin:
 
     def _update_environment_status(self, result) -> None:
         self._update_onboarding_dashboard(result)
-        if result.blocker_count:
-            self._setStatus("error", f"Environment: {result.blocker_count} missing required item(s)")
+        blockers = readiness_blocker_count(result)  # R39: not the rows that no setup step can fix
+        if blockers:
+            self._setStatus("error", f"Environment: {blockers} missing required item(s)")
         else:
             ok, missing = self._evaluateInputs()
             if not ok:
@@ -5786,7 +5806,7 @@ class SharedWidgetMixin:
             label.setText(onboarding_text(lang, "environment_not_checked"))
             label.setStyleSheet(f"QLabel#environmentResultLabel {{ {base} color: {neutral_color}; }}")
             return
-        color = err_color if result.blocker_count else ok_color
+        color = err_color if readiness_blocker_count(result) else ok_color
         label.setText(self._environment_summary_text(result))
         label.setStyleSheet(f"QLabel#environmentResultLabel {{ {base} color: {color}; }}")
 
@@ -6026,7 +6046,10 @@ class SharedWidgetMixin:
             if runtime_edit:
                 runtime_edit.setText("")
             if override:
-                self.appendLog(f"[Environment] Cleared postprocess_runtime (this macOS cannot run it): {override}")
+                if str(getattr(self, "_onboardingLanguage", "en")).startswith("zh"):  # R36
+                    self.appendLog(f"[Environment] 已清除 postprocess_runtime（本机无法运行它）：{override}")
+                else:
+                    self.appendLog(f"[Environment] Cleared postprocess_runtime (this macOS cannot run it): {override}")
         result = self._run_environment_dependency_check()
         if result is not None:
             self._show_environment_results_dialog(result)

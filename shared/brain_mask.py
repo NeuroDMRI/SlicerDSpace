@@ -121,10 +121,21 @@ def _pnl_native_python_checked() -> Optional[Path]:
     return _pnl_native_python()
 
 
+def _parent_omp_limit() -> int | None:
+    """R91: the parent's ``OMP_NUM_THREADS`` as the CPU limit when no valid ``SLICERDSPACE_STAGE_CPUS`` is set."""
+    reserved = os.environ.get("SLICERDSPACE_STAGE_CPUS", "").strip()
+    if reserved.isdigit() and int(reserved) > 0:
+        return None
+    limit = os.environ.get("OMP_NUM_THREADS", "").strip()
+    return int(limit) if limit.isdigit() and int(limit) > 0 else None
+
+
 def pnl_child_threads() -> int:
-    """Thread count the native PNL child uses (A6): ``SLICERDSPACE_STAGE_CPUS``, else affinity, else CPU count."""
+    """Thread count the native PNL child uses (A6): ``SLICERDSPACE_STAGE_CPUS``, else the parent's
+    ``OMP_NUM_THREADS`` caps the affinity or CPU count (R91)."""
     from shared.pnl_mask_native import default_threads
-    return default_threads()
+    threads, limit = default_threads(), _parent_omp_limit()
+    return min(threads, limit) if limit else threads
 
 
 def pnl_native_resources() -> list[Path]:
@@ -663,6 +674,8 @@ def generate_brain_mask(dwi_path: Path, bval_path: Path, bvec_path: Path, output
             for passthrough_key in ("SLICERDSPACE_STAGE_CPUS", "SLICERDSPACE_DISABLE_PNL_ACCEL", "CUDA_VISIBLE_DEVICES"):
                 if os.environ.get(passthrough_key):
                     env[passthrough_key] = os.environ[passthrough_key]
+            if _parent_omp_limit():  # R91: the child's default_threads reads this, so the user's OMP limit also bounds torch
+                env["SLICERDSPACE_STAGE_CPUS"] = str(pnl_child_threads())
         phase_started = time.monotonic()
         tail = _run(command, env, log)
         phase_seconds["external_process"] = time.monotonic() - phase_started

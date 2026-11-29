@@ -99,7 +99,7 @@ class MacCase(unittest.TestCase):
         from shared.environment import EnvironmentDoctorConfig, run_environment_doctor
 
         licence = self.root / "license.txt"
-        licence.write_text("name\nkey\n")
+        licence.write_text("user@example.edu\n12345\n*Cexample\n FSexample\n")  # R37: the layout usable_license accepts
         with mock.patch("shared.environment.build_dependency_specs", return_value=()), \
                 mock.patch("shared.surface_license.resolve_surface_license", return_value=licence), \
                 mock.patch("subprocess.run", side_effect=AssertionError("probe must not start")):
@@ -126,6 +126,22 @@ class OnDemandStateTest(MacCase):
         self.assertEqual(self.surface_items(), [])
         self.atlas_present(False)  # the atlas alone cannot make the step run
         self.assertEqual(self.surface_items(), [])
+
+    def test_r38_invalid_explicit_runtime_folder_still_lists_the_missing_atlas(self):
+        """R38: remedy none that is not an OS block (an invalid explicit folder) must not drop a missing atlas."""
+        from shared import ui_on_demand_resources as od
+
+        empty = self.root / "empty-runtime"
+        empty.mkdir()
+        self.mac("15.1")
+        self.atlas_present(False)
+        state = od._surface_runtime_state(str(empty))
+        self.assertEqual((state["state"], state["remedy"]), ("missing", "none"))
+        items = self.surface_items({"postprocess_freesurfer_home": str(empty)})
+        self.assertEqual(len(items), 1, items)
+        atlas_size = sum(od._json_manifest_sizes("external_assets_manifest.json").get(p, 0)
+                         for p in od._ext_profile_paths("surface-postprocess"))
+        self.assertEqual(items[0]["size_bytes"], atlas_size or od._DEFAULT_PACK_SIZES_BYTES["surface_postprocess"])
 
     def test_b2_os_1_state_is_ready_missing_or_os_blocked(self):
         """Decision 1: three states, and the versions of an OS block (a bool could not tell them apart)."""

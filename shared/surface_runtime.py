@@ -375,8 +375,8 @@ def inspect_surface_runtime(runtime=None, freesurfer_home=None, license_file=Non
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
         activation = license_file or os.environ.get('FS_LICENSE')
         try:
-            license_available = bool(activation and Path(activation).expanduser().is_file()
-                                     and Path(activation).expanduser().stat().st_size)
+            from shared.surface_license import usable_license
+            license_available = bool(activation and usable_license(activation))
         except OSError:
             license_available = False
         record = dict(components_available=False, license_available=license_available, available=False,

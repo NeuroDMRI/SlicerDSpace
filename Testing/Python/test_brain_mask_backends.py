@@ -699,6 +699,36 @@ class BrainMaskBackendsTest(unittest.TestCase):
         call, = self.calls(self.pythonslicer)
         self.assertEqual(call["env"]["SLICERDSPACE_STAGE_CPUS"], "2")
 
+    def test_r91_parent_omp_limit_reaches_the_native_child_when_no_cpu_reservation_is_set(self) -> None:
+        config = fake_pnl_config(self.root)
+        with patch.dict(os.environ, {"OMP_NUM_THREADS": "8"}), \
+                patch("shared.pnl_mask_native.default_threads", return_value=16):
+            os.environ.pop("SLICERDSPACE_STAGE_CPUS", None)
+            self.assertEqual(inspect_brain_mask_backend(config)["settings"]["threads"], 8)
+            self.generate(config)
+        call, = self.calls(self.pythonslicer)
+        for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "SLICERDSPACE_STAGE_CPUS"):
+            self.assertEqual(call["env"][key], "8", key)  # fails before: the triplet got min(CPUs, 32) and no STAGE_CPUS
+
+    def test_r91_parent_omp_limit_never_raises_the_cpu_count(self) -> None:
+        config = fake_pnl_config(self.root)
+        with patch.dict(os.environ, {"OMP_NUM_THREADS": "8"}), \
+                patch("shared.pnl_mask_native.default_threads", return_value=4):
+            os.environ.pop("SLICERDSPACE_STAGE_CPUS", None)
+            self.assertEqual(inspect_brain_mask_backend(config)["settings"]["threads"], 4)
+            self.generate(config)
+        call, = self.calls(self.pythonslicer)
+        for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "SLICERDSPACE_STAGE_CPUS"):
+            self.assertEqual(call["env"][key], "4", key)
+
+    def test_r91_scheduler_cpu_reservation_wins_over_the_parent_omp_limit(self) -> None:
+        config = fake_pnl_config(self.root)
+        with patch.dict(os.environ, {"OMP_NUM_THREADS": "8", "SLICERDSPACE_STAGE_CPUS": "2"}):
+            self.generate(config)
+        call, = self.calls(self.pythonslicer)
+        for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "SLICERDSPACE_STAGE_CPUS"):
+            self.assertEqual(call["env"][key], "2", key)
+
     def test_pnl_averages_only_b_values_at_or_below_50_in_native_grid(self) -> None:
         config = fake_pnl_config(self.root)
         data = nib.load(str(self.dwi)).get_fdata()

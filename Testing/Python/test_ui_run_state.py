@@ -122,5 +122,24 @@ class LogStylingTest(unittest.TestCase):
         self.assertNotIn("<script>", html)
 
 
+class ParcellationNameTest(unittest.TestCase):
+    def test_r100_chinese_parcellation_name_is_one_term_everywhere(self) -> None:
+        """R100: the parcellation is "脑区分割" in the picker, the on-demand reason and the run stage title."""
+        from unittest import mock
+
+        from shared import ui_on_demand_resources as od
+        from shared.ui_algorithm_picker import ANATOMICAL_PRIORS
+        from shared.ui_run_state import _LIVE_STAGE_LABELS
+
+        term = "脑区分割"
+        with mock.patch.object(od, "_all_files_nonempty", return_value=False):
+            missing = od.detect_missing_direct_algorithms(None, "anatomical_priors", zh=True, backend_paths={})
+        texts = (ANATOMICAL_PRIORS["targetParcellation"][1], missing["targetParcellation"]["reason"],
+                 _LIVE_STAGE_LABELS["ddparcel"][1])
+        for text in texts:
+            self.assertIn(term, text)
+            self.assertNotIn("大脑分区", text)
+
+
 if __name__ == "__main__":
     unittest.main()

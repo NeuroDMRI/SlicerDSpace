@@ -270,12 +270,30 @@ class R3UpdaterLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             inst, _orig, _v2, manifest, offline = _updater_fixture(Path(td))
             _unavailable_lock(inst)
-            self.assertEqual(acquire_update_lock(inst), ("unavailable", None))
+            status, detail = acquire_update_lock(inst)
+            self.assertEqual(status, "unavailable")
+            self.assertIsInstance(detail, str)  # R8: the errno name
             before = _tree_bytes(inst)
             with self.assertRaisesRegex(RuntimeError, "update lock"):
                 download_and_apply_code_overlay(module_root=inst, manifest=manifest, offline_dir=offline)
             self.assertEqual(_tree_bytes(inst), before)
             self.assertFalse((inst / JOURNAL_DIRNAME).exists())
+
+    @unittest.skipIf(os.name == "nt", "fcntl.flock is POSIX only")
+    def test_r8_unavailable_lock_names_the_errno_and_the_locking_hint(self) -> None:
+        import errno
+        import fcntl
+
+        from shared.code_updater import download_and_apply_code_overlay
+
+        with tempfile.TemporaryDirectory() as td:
+            inst, _orig, _v2, manifest, offline = _updater_fixture(Path(td))
+            before = _tree_bytes(inst)
+            with patch.object(fcntl, "flock", side_effect=OSError(errno.ENOLCK, "No locks available")):
+                with self.assertRaisesRegex(RuntimeError, "ENOLCK") as caught:
+                    download_and_apply_code_overlay(module_root=inst, manifest=manifest, offline_dir=offline)
+            self.assertIn("ile locking may not be supported", str(caught.exception))
+            self.assertEqual(_tree_bytes(inst), before)
 
     def test_r3_B1_free_lock_rolls_back_a_live_unrelated_pid_without_psutil(self) -> None:
         from shared.code_updater import compute_code_tree_sha256, download_and_apply_code_overlay, recover_interrupted_update

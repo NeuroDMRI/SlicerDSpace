@@ -318,6 +318,80 @@ class H1FinishRobustnessTest(unittest.TestCase):
         self.assertEqual(len(released), 1)
 
 
+# ----------------------------------------------------------------------------- R22 / R25: manifest loading
+def _load_manifest_loader():
+    """``_load_background_manifest_result`` by AST, with the real manifest row helpers and a recording run state."""
+    from shared.ui_run_controller import rows_from_batch_manifest, rows_from_single_subject_manifest
+    from shared.ui_run_state import run_state_from_manifest_status
+
+    tree = ast.parse(MODULE_WIDGET_PATH.read_text(encoding="utf-8"))
+    node = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_load_background_manifest_result")
+
+    def set_run_state(owner, state):
+        owner._runState = state
+
+    namespace = {"json": json, "Path": Path, "set_run_state": set_run_state,
+                 "run_state_from_manifest_status": run_state_from_manifest_status,
+                 "rows_from_batch_manifest": rows_from_batch_manifest,
+                 "rows_from_single_subject_manifest": rows_from_single_subject_manifest}
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(MODULE_WIDGET_PATH), "exec"), namespace)
+    return namespace["_load_background_manifest_result"]
+
+
+class _ManifestOwner:
+    _load_background_manifest_result = _load_manifest_loader()
+
+    def __init__(self) -> None:
+        self._runState = "running"
+        self.statuses: list[tuple[str, str]] = []
+        self.marked: list[tuple[str, str]] = []
+        self.logs: list[str] = []
+        self._resultSceneButtons: list = []
+
+    def _mark_unfinished_rows(self, status, reason) -> None:
+        self.marked.append((status, reason))
+
+    def _setStatus(self, kind, message) -> None:
+        self.statuses.append((kind, message))
+
+    def appendLog(self, text) -> None:
+        self.logs.append(str(text))
+
+    def __getattr__(self, name):  # every other widget call (tables, labels, history) is a no-op here
+        if name.startswith("_"):
+            return lambda *args, **kwargs: None
+        raise AttributeError(name)
+
+
+class ManifestLoadStateTest(unittest.TestCase):
+    def load(self, text: str) -> _ManifestOwner:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            path.write_text(text, encoding="utf-8")
+            owner = _ManifestOwner()
+            owner._load_background_manifest_result(path)
+        return owner
+
+    def test_r22_an_unreadable_manifest_ends_the_run_state_as_failed(self) -> None:
+        owner = self.load("{ this is not json")
+        self.assertEqual(owner._runState, "failed")
+        self.assertEqual(owner.statuses, [("error", "Pipeline failed: invalid manifest")])
+        self.assertEqual(owner.marked[0][0], "failed")
+
+    def test_r25_a_non_final_manifest_after_the_worker_ended_is_a_failed_run(self) -> None:
+        for status in ("running", "pending", None):
+            with self.subTest(status=status):
+                owner = self.load(json.dumps({} if status is None else {"status": status}))
+                self.assertEqual(owner._runState, "failed")
+                self.assertEqual(owner.marked, [("failed", "worker ended without a final manifest")])
+                self.assertEqual(owner.statuses, [("error", "Pipeline failed: worker ended without a final manifest")])
+
+    def test_r25_a_final_manifest_keeps_its_own_state(self) -> None:
+        owner = self.load(json.dumps({"status": "completed", "tasks": []}))
+        self.assertEqual(owner._runState, "completed")
+        self.assertEqual(owner.marked, [])
+
+
 # ------------------------------------------------------------------------------------------------------- H4
 class H4WorkerKilledTest(unittest.TestCase):
     def test_h4_classify_uses_the_exit_status(self) -> None:

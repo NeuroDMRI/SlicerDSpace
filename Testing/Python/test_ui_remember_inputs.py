@@ -234,6 +234,13 @@ class SaveTest(PanelCase):
         self.owner._pendingInputSources = {"kind": "nifti", "nifti_source": "/data/waiting.nii.gz"}
         self.assertNotIn("input_sources", self.save()["recent"])
 
+    def test_r20_save_keeps_stored_tiles_after_a_loaded_scene_skipped_the_restore_until_the_user_fills_a_tile(self) -> None:
+        self.install()
+        self.owner._inputRestoreSkipped = True
+        self.assertNotIn("input_sources", self.save()["recent"])  # empty tiles must not replace the stored paths
+        self.owner._set_prepare_inputs_widget_text("bval", "/data/new.bval")
+        self.assertEqual(self.save()["recent"]["input_sources"]["bval"], "/data/new.bval")
+
 
 # ----- C1: restore --------------------------------------------------------------------------------------------
 
@@ -321,6 +328,21 @@ class RestoreTest(PanelCase):
                 self.assertEqual(owner._parameterNode.preprocessingPhaseEncodingDirection, "")
                 self.assertIsNone(getattr(owner, "_pendingInputSources", None))
                 self.setUp()  # a fresh panel for the next state
+
+    def test_r20_a_skipped_restore_marks_the_owner_so_the_empty_tiles_are_not_collected_for_saving(self) -> None:
+        owner = self.restore({"input_sources": self.SOURCES}, make_node("applied"))
+        self.assertTrue(owner._inputRestoreSkipped)
+        self.assertIsNone(prep.collect_input_sources(owner))
+        owner._set_prepare_inputs_widget_text("bval", "/data/new.bval")
+        self.assertEqual(prep.collect_input_sources(owner)["bval"], "/data/new.bval")
+
+    def test_r20_opus_p2_module_reentry_after_an_applied_restore_still_saves_tiles_the_user_cleared(self) -> None:
+        owner = self.restore({"input_sources": self.SOURCES})  # pending node: the restore applies
+        owner._restore_common_user_settings_to_node()  # module re-entry: the node is now "applied"
+        self.assertFalse(getattr(owner, "_inputRestoreSkipped", False))
+        for key in TILES:
+            owner._set_prepare_inputs_widget_text(key, "")
+        self.assertEqual({key: prep.collect_input_sources(owner)[key] for key in TILES}, {key: "" for key in TILES})
 
     def test_c1_restore_before_the_panel_exists_applies_the_values_when_the_panel_is_installed_once(self) -> None:
         owner = self.restore({"input_sources": self.SOURCES}, panel=False)

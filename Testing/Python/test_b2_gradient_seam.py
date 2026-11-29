@@ -82,6 +82,21 @@ class GradientFrameSeamTests(unittest.TestCase):
         np.testing.assert_allclose(display[1], [-1.0, 0.0, 0.0], atol=1e-12)
         np.testing.assert_allclose(gradient_frame.fsl_to_world(BVECS, affine)[1], [-1.0, 0.0, 0.0], atol=1e-12)
 
+    def test_r88_view_input_gradients_call_the_pipeline_rule(self):
+        from unittest import mock
+
+        affine = GEOMETRIES["oblique20_det_neg"]
+        with mock.patch.object(gradient_frame, "fsl_to_world", wraps=gradient_frame.fsl_to_world) as rule:
+            input_preview.gradients_ras(affine, BVECS)
+        rule.assert_called_once()  # fails before: input_preview held its own copy of the rule
+
+    def test_r88_a_bad_affine_is_still_a_bad_data_preview_error(self):
+        bad = np.eye(4)
+        bad[:3, 0] = 0.0
+        with self.assertRaises(input_preview.PreviewError) as caught:
+            input_preview.gradients_ras(bad, BVECS)
+        self.assertEqual(caught.exception.code, "bad_data")
+
 
 if __name__ == "__main__":
     unittest.main()

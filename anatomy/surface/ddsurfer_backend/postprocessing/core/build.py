@@ -262,7 +262,7 @@ def build(args):
                           recipe_sha256=recipe_digest(), activation_key_included=False,
                           build=dict(cmake=version, cxx=subprocess.check_output([cxx, '--version'], text=True).splitlines()[0],
                                      dependencies=DEPENDENCIES, itk_compiler_guard_patch=True,
-                                     environment_flags={name: env.get(name, '') for name in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS')},
+                                     environment_flags={name: env.get(name, '') for name in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'CMAKE_TOOLCHAIN_FILE')},
                                      macos_deployment_target=target, cmake_target_options=target_options,
                                      sdk=sdk_version(system, env), builder_commit=getattr(args, 'build_commit', None) or ''),
                           files=files)

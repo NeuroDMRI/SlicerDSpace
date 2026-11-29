@@ -168,7 +168,7 @@ jobs:
       # smoke ran (osmesa.dll not found, run 46121498394). Deploy Mesa llvmpipe per app next to the exe.
       # Pinned to mesa-dist-win 26.2.5: the 26.2.6 MSVC build has a known regression without OpenGL.
       - name: Windows - install Mesa llvmpipe software OpenGL next to SlicerApp-real.exe
-        if: runner.os == 'Windows'
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
         shell: bash
         env:
           SLICER_HOME: ${{ steps.slicer.outputs.slicer_home }}

@@ -154,6 +154,20 @@ class UkfVtkAbiTest(unittest.TestCase):
             found = ukf.resolve_executable(name="DWIConvert")
         self.assertEqual(found.name, "DWIConvert.exe")
 
+    def test_r3_vtk_of_a_non_slicer_interpreter_is_not_the_running_vtk(self):
+        import importlib.util
+        import types
+
+        fake_vtk = types.SimpleNamespace(vtkVersion=types.SimpleNamespace(
+            GetVTKMajorVersion=lambda: 9, GetVTKMinorVersion=lambda: 9))
+        exe = make_cli(self.root)  # names VTK 9.5
+        modules = {k: v for k, v in sys.modules.items() if k != "slicer"}
+        modules["vtk"] = fake_vtk
+        with mock.patch.dict(sys.modules, modules, clear=True), \
+                mock.patch.object(importlib.util, "find_spec", return_value=None):
+            self.assertIsNone(ukf._running_vtk_version())
+            self.assertIsNone(ukf.ukf_vtk_mismatch(exe))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -582,8 +582,13 @@ def download_and_apply_code_overlay(
         )
     if lock_status != "acquired":
         # R3-U2: without the lock a second worker could interleave its apply or recovery with this one.
+        lock_error = f" ({update_lock})" if update_lock else ""
+        locking_hint = (
+            " File locking may not be supported on this folder."
+            if update_lock in ("ENOLCK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS") else ""
+        )
         raise RuntimeError(
-            f"Cannot take the SlicerDSpace update lock in {resolved_root}; no file was changed. "
+            f"Cannot take the SlicerDSpace update lock in {resolved_root}{lock_error}; no file was changed.{locking_hint} "
             "Check that the extension folder is writable, then check again."
         )
     try:

@@ -263,9 +263,35 @@ class PopupApplyTest(unittest.TestCase):
         commit.assert_called_once()
         self.assertEqual(self.node.ukfParameters, '{"seedsPerVoxel": 2}')
 
-    def test_b2fix_source_S8_a_staged_value_that_cannot_be_read_counts_as_changed(self):
-        """A getter that raises (at open and at the click) does not crash the popup; the click takes the Apply route,
-        which refuses and shows the error, as the Apply button does."""
+    def test_b2fix_source_S8_a_staged_value_that_becomes_unreadable_counts_as_changed(self):
+        """A getter that read at open and raises at the click does not crash the popup; the click takes the Apply
+        route, which refuses and shows the error, as the Apply button does."""
+        state = {"broken": False}
+
+        def staged_ukf(layout, node, zh):
+            def read():
+                if state["broken"]:
+                    raise ValueError("UKF value out of range")
+                return "{}"
+            return read
+
+        seen = {}
+
+        def scenario(flt, dialog):
+            state["broken"] = True
+            event = _Event()
+            seen["outside"] = (flt.eventFilter(dialog, event), event.ignored, dialog.accept.call_count)
+            seen["note"] = by_name(self.qt, "algorithmPickerNote").setText.call_args.args[0]
+
+        with mock.patch("shared.ui_ukf.add_staged_ukf_fields", staged_ukf), self._spy_commit() as commit:
+            accepted = self._run("tractography", scenario, chosen=("csd_act",))
+        self.assertFalse(accepted)
+        self.assertEqual(seen, {"outside": (True, 1, 0), "note": "UKF value out of range"})
+        commit.assert_not_called()
+
+    def test_r54_a_staged_value_unreadable_at_open_and_at_click_is_unchanged(self):
+        """R54: one shared sentinel for open and click, so a getter that fails both times is not a change: the click
+        takes the old reject route (no Apply, no note, no commit)."""
 
         def staged_ukf(layout, node, zh):
             def read():
@@ -277,12 +303,11 @@ class PopupApplyTest(unittest.TestCase):
         def scenario(flt, dialog):
             event = _Event()
             seen["outside"] = (flt.eventFilter(dialog, event), event.ignored, dialog.accept.call_count)
-            seen["note"] = by_name(self.qt, "algorithmPickerNote").setText.call_args.args[0]
 
         with mock.patch("shared.ui_ukf.add_staged_ukf_fields", staged_ukf), self._spy_commit() as commit:
             accepted = self._run("tractography", scenario, chosen=("csd_act",))
         self.assertFalse(accepted)
-        self.assertEqual(seen, {"outside": (True, 1, 0), "note": "UKF value out of range"})
+        self.assertEqual(seen, {"outside": (False, 0, 0)})
         commit.assert_not_called()
 
     def test_b2_every_family_gets_the_outside_click_rule(self):

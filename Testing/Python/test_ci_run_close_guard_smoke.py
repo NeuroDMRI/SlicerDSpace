@@ -224,9 +224,13 @@ class WorkflowStepTests(unittest.TestCase):
 
     def test_windows_mesa_step_runs_only_on_windows_in_bash(self):
         step = self._mesa_steps()[0]
-        self.assertIn("if: runner.os == 'Windows'", step)
+        self.assertIn("runner.os == 'Windows'", step)
         self.assertRegex(step, r"(?m)^        shell: bash$")
         self.assertIn("SLICER_HOME: ${{ steps.slicer.outputs.slicer_home }}", step)
+
+    def test_r121_windows_mesa_step_runs_after_an_earlier_failure_like_the_close_guard_step(self):
+        step = self._mesa_steps()[0]
+        self.assertIn("if: ${{ runner.os == 'Windows' && !cancelled() }}", step)
 
     def test_windows_mesa_download_is_pinned_and_checked(self):
         step = self._mesa_steps()[0]

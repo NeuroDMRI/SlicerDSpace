@@ -561,7 +561,7 @@ def environment_summary_text(result: Any) -> str:
     status_text = (
         f"{len(result.runnable_targets)} runnable, "
         f"{len(result.blocked_targets)} need setup, "
-        f"{result.blocker_count} required missing"
+        f"{readiness_blocker_count(result)} required missing"
     )
     if optional_count:
         status_text += f", {optional_count} optional missing"
@@ -583,7 +583,7 @@ def environment_detail_lines(result: Any) -> list[str]:
         (
             f"Runnable targets: {len(result.runnable_targets)}; "
             f"blocked targets: {len(result.blocked_targets)}; "
-            f"missing required items: {result.blocker_count}; "
+            f"missing required items: {readiness_blocker_count(result)}; "
             f"missing optional items: {optional_count}"
         ),
     ]

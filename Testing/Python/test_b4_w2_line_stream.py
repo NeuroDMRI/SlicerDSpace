@@ -16,10 +16,10 @@ if str(REPO) not in sys.path:
 from shared.line_stream import DESCENDANTS_NOTICE, stream_process_lines
 
 POSIX = unittest.skipUnless(os.name == "posix", "needs /bin/sh and sleep")
-# The direct child prints, starts a background grandchild that keeps the pipe for 8 s, and exits at once.
-LEAVER = ["/bin/sh", "-c", "echo first line; sleep 8 & exit 3"]
-LEAVER_OK = ["/bin/sh", "-c", "echo first line; sleep 8 & exit 0"]
-LIMIT = 6.0  # grace is 5 s; the unfixed code returns after about 8 s
+# The direct child prints, starts a background grandchild that keeps the pipe for 30 s, and exits at once.
+LEAVER = ["/bin/sh", "-c", "echo first line; sleep 30 & exit 3"]
+LEAVER_OK = ["/bin/sh", "-c", "echo first line; sleep 30 & exit 0"]
+LIMIT = 15.0  # R96: grace is 5 s; the unfixed code returns after about 30 s
 
 
 def _popen(command):
@@ -99,7 +99,7 @@ class LineStreamTests(unittest.TestCase):
         logs = []
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "leaver.sh"
-            script.write_text("#!/bin/sh\necho first line\nsleep 8 &\nexit 0\n")
+            script.write_text("#!/bin/sh\necho first line\nsleep 30 &\nexit 0\n")
             script.chmod(0o755)
             started = time.monotonic()
             # python_executable() returns the configured binary; the "interpreter" here is the shell script.

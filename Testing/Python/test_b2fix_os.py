@@ -277,7 +277,7 @@ class F4F5RuntimeStateTest(MacCase):
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b"archive")
         licence = self.root / "license.txt"
-        licence.write_text("name\nkey\n")
+        licence.write_text("user@example.edu\n12345\n*Cexample\n FSexample\n")  # R37: the layout usable_license accepts
         with mock.patch("shared.environment.build_dependency_specs", return_value=()), \
                 mock.patch("shared.surface_license.resolve_surface_license", return_value=licence), \
                 mock.patch("subprocess.run", side_effect=AssertionError("probe must not start")):
@@ -341,6 +341,47 @@ class F6OnDemandTest(RunClickCase):
         self.assertIn("surface", self.items(widget))
 
 
+# --------------------------------------------------------------------------- R39 blocker count
+
+
+class R39BlockerCountTest(MacCase):
+    """R39: the status line, the colour and the summary use the readiness count, not the raw blocker count."""
+
+    def result(self):
+        return SimpleNamespace(targets=("surface_postprocess",), statuses=(_os_row(),), blocker_count=1,
+                               runnable_targets=(), blocked_targets=("surface_postprocess",),
+                               missing_python_packages=(), missing_external_groups=(), tracking_backend_blockers={})
+
+    def test_r39_the_summary_and_detail_text_do_not_count_the_os_blocked_row(self):
+        from shared.ui_environment_panel import environment_detail_lines, environment_summary_text
+
+        result = self.result()
+        self.assertIn("0 required missing", environment_summary_text(result))
+        self.assertTrue(any("missing required items: 0;" in line for line in environment_detail_lines(result)))
+
+    def test_r39_the_status_line_is_not_an_error_when_only_the_os_blocked_row_is_missing(self):
+        mw = _import_module_widget(self)
+        widget = mw.SharedWidgetMixin()
+        statuses = []
+        widget._update_onboarding_dashboard = lambda result: None
+        widget._setStatus = lambda kind, message: statuses.append((kind, message))
+        widget._evaluateInputs = lambda: (True, [])
+        widget._selected_workflows = lambda: ["Surface postprocess"]
+        widget._update_environment_status(self.result())
+        self.assertEqual(statuses[0][0], "ready", statuses)
+        self.assertNotIn("missing required", statuses[0][1])
+
+    def test_r39_the_result_label_is_not_error_coloured_for_only_the_os_blocked_row(self):
+        mw = _import_module_widget(self)
+        widget = mw.SharedWidgetMixin()
+        label = mock.Mock()
+        widget.ui = SimpleNamespace(environmentResultLabel=label)
+        with mock.patch("shared.ui_styles.is_dark_mode", return_value=False):
+            widget._update_environment_result_label(self.result())
+        self.assertNotIn("#C62828", label.setStyleSheet.call_args.args[0])
+        label.setText.assert_called_once()
+
+
 # --------------------------------------------------------------------------- F7 chooser
 
 
@@ -372,6 +413,32 @@ class F7ChooserTest(MacCase):
         other = SimpleNamespace(**dict(vars(row), key="env:freesurfer_home", install_group="freesurfer", details={}))
         widget._configure_path_for_environment_item(other)
         self.assertNotIn(("postprocess_runtime", ""), saved)
+
+    def test_r36_the_cleared_runtime_log_line_is_chinese_for_a_chinese_widget(self):
+        """R36: the F7 'Cleared postprocess_runtime' log line follows _onboardingLanguage like the OS skip lines."""
+        for lang, needle in (("zh", "已清除"), ("en", "Cleared postprocess_runtime")):
+            with self.subTest(lang=lang):
+                mw = _import_module_widget(self)
+                widget = mw.SharedWidgetMixin()
+                logged = []
+                runtime_edit = mock.Mock()
+                widget._onboardingLanguage = lang
+                widget._environmentPathLineEdits = {"postprocess_runtime": runtime_edit,
+                                                    "postprocess_freesurfer_home": mock.Mock()}
+                widget._is_model_resource_item = lambda item: False
+                widget._read_environment_path_setting = lambda key: {"postprocess_runtime": "/blocked/runtime"}.get(key, "")
+                widget._line_edit_text = lambda edit: "/blocked/runtime" if edit is runtime_edit else ""
+                widget._save_environment_path_setting = lambda key, value: None
+                widget.appendLog = logged.append
+                widget._run_environment_dependency_check = lambda: None
+                widget._show_environment_results_dialog = lambda result: None
+                mw.qt.QFileDialog.getExistingDirectory.return_value = "/Applications/freesurfer"
+                self.assertTrue(widget._configure_path_for_environment_item(_os_row()))
+                line = [text for text in logged if "postprocess_runtime" in text and "/blocked/runtime" in text]
+                self.assertEqual(len(line), 1, logged)
+                self.assertIn(needle, line[0])
+                if lang == "zh":
+                    self.assertNotIn("Cleared", line[0])
 
     def test_b2fix_os_F7b_choose_freesurfer_folder_clears_a_stored_override_that_the_reader_hides(self):
         """F7 re-review (item not complete): after a restart the REAL reader hides the OS-blocked runtime override, so the

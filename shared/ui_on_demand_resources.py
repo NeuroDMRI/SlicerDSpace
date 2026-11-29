@@ -284,7 +284,9 @@ def detect_missing_task_resources(
         runtime_ok = runtime["state"] == "ready"
         # b2-os, decision 2: a runtime that a download cannot fix (remedy 'none', for example a Mac below the catalog's
         # min_macos) gives no item: no size, no "Download and Install". The environment check and the Run skip say why.
-        if runtime_ok or runtime["remedy"] == "download":
+        # R38: a runtime that is merely invalid (an explicit folder, remedy 'none', not an OS block) still lists a
+        # missing atlas, with the atlas size alone (download_bytes is 0 for remedy 'none').
+        if runtime_ok or runtime["remedy"] == "download" or (not atlas_ok and runtime["state"] != "os_blocked"):
             if not atlas_ok or not runtime_ok:
                 size = (sum(ext_sizes.get(p, 0) for p in atlas_paths) if not atlas_ok else 0) + (
                     int(runtime["download_bytes"]) if not runtime_ok else 0
@@ -435,7 +437,7 @@ def detect_missing_direct_algorithms(
         for field, profile, pack_id, en_name, zh_name in (
             ("targetSurface", "surface", "ddsurfer", "Cortical Surfaces", "皮层表面"),
             ("targetSegmentation", "segmentation", "ddseg", "Tissue Segmentation", "组织分割"),
-            ("targetParcellation", "parcellation", "ddparcel", "Brain Parcellation", "大脑分区"),
+            ("targetParcellation", "parcellation", "ddparcel", "Brain Parcellation", "脑区分割"),
         ):
             req_paths = _core_profile_paths(profile)
             if req_paths and not _all_files_nonempty(roots, req_paths):

@@ -405,7 +405,8 @@ class Harness:
             mock.patch.dict(sys.modules, {"qt": qt, "slicer": self.slicer}),
             mock.patch("shared.result_scene.result_candidates",
                        side_effect=lambda manifest, **_kw: (manifest.get("cands", []), {})),
-            mock.patch("shared.result_scene.owned_nodes", return_value=[]),
+            # R107: the tree path never asks the scene for run nodes; a call here is a regression.
+            mock.patch("shared.result_scene.owned_nodes", side_effect=AssertionError("the tree path must not call owned_nodes")),
             mock.patch.object(ui_run_history, "history_roots", return_value=[]),
             mock.patch.object(ui_run_history, "discover_runs",
                               side_effect=lambda *_a, **_k: RunDiscovery(records=tuple(self.disk))),
@@ -507,8 +508,7 @@ class MergedTreeTest(unittest.TestCase):
     def test_the_newest_run_is_found_by_time_not_by_list_order(self) -> None:
         old, mid, new = self.three_runs()
         h = Harness(self)
-        with mock.patch("shared.result_scene.owned_nodes", return_value=[]):
-            ui_run_history._populate_run_tree(h.owner, (old, new, mid), 0)
+        ui_run_history._populate_run_tree(h.owner, (old, new, mid), 0)
         subject = h.tree.topLevelItem(0)
         self.assertEqual(subject.data(0, USER_ROLE + 3), 1)  # runC sits at index 1 of this list
         self.assertEqual(subject.data(0, USER_ROLE + 2), str(new.manifest_path))

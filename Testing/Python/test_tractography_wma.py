@@ -345,7 +345,7 @@ exit 0
             manifest = json.loads((self.output_dir / 'wma_org_atlas_manifest.json').read_text(encoding='utf-8'))
             qc = json.loads((self.output_dir / 'wma_org_atlas_qc.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['status'], 'running')
-            self.assertEqual(qc['status'], 'completed')  # still the previous run's QC
+            self.assertEqual(qc['status'], 'running')  # R11: the old QC is archived and replaced, not left as 'completed'
             self.assertFalse(_wma_complete(self.output_dir, **resume_args))
 
     @unittest.skipIf(sys.platform == 'win32', 'Uses the POSIX author shell fixture')

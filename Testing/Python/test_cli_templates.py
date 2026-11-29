@@ -314,5 +314,13 @@ class CliTemplatesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class LinuxSetupDocsTest(unittest.TestCase):
+    def test_r74_linux_setup_page_says_the_managed_torch_is_cpu_and_links_gpu_execution(self):
+        """R74: the Linux setup page names the CPU PyTorch default and points to the GPU page."""
+        text = (ROOT / 'docs/setup/LINUX_HPC.md').read_text(encoding='utf-8')
+        self.assertIn('GPU PyTorch', text)
+        self.assertIn('GPU_EXECUTION.md', text)
+
+
 if __name__ == '__main__':
     unittest.main()

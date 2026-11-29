@@ -1253,7 +1253,7 @@ def fit_slice_views_to_bounds(slicer, bounds):
 
 def show_automatic_results(slicer, entries, *, newly_loaded=None):
     """Initialize views once after new loads, not on every checkpoint reuse."""
-    backgrounds, labels, segmentations = [], [], []
+    backgrounds, labels, segmentations, earlier_segmentations = [], [], [], []
     new = entries if newly_loaded is None else newly_loaded
     new_ids = {identity for entry in new for identity in entry.get("node_ids", [])}
     for entry in entries:
@@ -1270,8 +1270,8 @@ def show_automatic_results(slicer, entries, *, newly_loaded=None):
             elif role.startswith("categorical") and node.IsA("vtkMRMLLabelMapVolumeNode"):
                 rank = 0 if entry["product"].startswith("segmentation.") else 2 if role == "categorical:mask" else 1
                 labels.append((rank, identity))
-            elif role.startswith("categorical") and node.IsA("vtkMRMLSegmentationNode") and identity in new_ids:
-                segmentations.append(node)
+            elif role.startswith("categorical") and node.IsA("vtkMRMLSegmentationNode"):
+                (segmentations if identity in new_ids else earlier_segmentations).append(node)
     view = {}
     if backgrounds:
         view["background"] = sorted(backgrounds)[0][1]
@@ -1280,7 +1280,10 @@ def show_automatic_results(slicer, entries, *, newly_loaded=None):
         if sorted(labels)[0][0] == 0:
             # b2fix D4/B1: DDSeg owns the 2D overlay of an automatic load; DDParcel stays loaded but hidden. Only the node
             # display visibility is turned off, so one Results eye click shows it in 2D (Visibility2D stays on).
-            for node in segmentations:
+            hidden = list(segmentations)
+            if sorted(labels)[0][1] in new_ids:
+                hidden += earlier_segmentations  # R44: DDSeg is chosen now, so a DDParcel of an earlier poll hides too
+            for node in hidden:
                 node.SetDisplayVisibility(False)
     new_volumes = any(entry.get("display_role", "").startswith(("scalar:", "categorical")) for entry in new)
     if new_volumes and view and hasattr(slicer.util, "setSliceViewerLayers"):

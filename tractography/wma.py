@@ -1266,6 +1266,9 @@ def run_wma_org_atlas(
     manifest_path = output_dir / "wma_org_atlas_manifest.json"
     qc_path = output_dir / "wma_org_atlas_qc.json"
     previous_records = archive_run_records(output_dir, ('wma_org_atlas_manifest.json', 'wma_org_atlas_qc.json')) if config.execute else None
+    if config.execute:
+        # R11: the old QC is archived; a rerun killed before its QC is written must not leave it as "completed".
+        qc_path.write_text(json.dumps({"kind": "wma_org_atlas_qc", "status": "running"}, indent=2) + "\n", encoding="utf-8")
     log_dir = output_dir / "logs"
     stdout_log = log_dir / "wma_stdout.log"
     stderr_log = log_dir / "wma_stderr.log"

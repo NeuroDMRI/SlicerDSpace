@@ -182,7 +182,9 @@ class HelpTruthTest(unittest.TestCase):
             self.assertIn("input/", folder)
             self.assertIn("DICOM", folder)
             output = plain(onboarding_text(lang, "help_output_folder"))
-            self.assertNotIn("<ID>/outputs</tt> inside the Batch Folder", output)
+            # R61: plain() strips every tag, so assert on the plain text (the old tag-bearing string could never occur).
+            self.assertNotIn("<ID>/outputs inside the Batch Folder" if lang == "en"
+                             else "批量输入目录内的 <ID>/outputs", output, lang)
         # The empty Output Folder text names the real default: an outputs folder next to the subject's input.
         self.assertIn("next to that subject's input", plain(onboarding_text("en", "help_output_folder")))
         self.assertIn("旁边", plain(onboarding_text("zh", "help_output_folder")).split("<ID>/outputs")[0])

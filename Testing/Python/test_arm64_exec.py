@@ -243,5 +243,17 @@ class MpsOomCacheReleaseTests(unittest.TestCase):
         self.assertEqual(events[:3], ["oom", "release", "chunk"])
 
 
+class InputImportArm64Tests(ArmExecCase):
+    def test_r1_input_import_run_prefixes_translated_universal_binary(self):
+        from shared import input_import
+
+        mrconvert = self.binary("mrconvert", fat_header([X86_64, ARM64]))
+        completed = type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        with patch.object(input_import.subprocess, "run", return_value=completed) as run:
+            result = input_import._run([mrconvert, "in.mif", "out.nii"], dry_run=False)
+        self.assertEqual(run.call_args.args[0], [str(self.arch), "-arm64", mrconvert, "in.mif", "out.nii"])
+        self.assertEqual(result["command"], [mrconvert, "in.mif", "out.nii"])
+
+
 if __name__ == "__main__":
     unittest.main()

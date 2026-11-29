@@ -361,7 +361,11 @@ def _collect_key_outputs(manifest: dict[str, Any], output_tree: dict[str, Any], 
     add_first("ACT tractogram TRK", "tractography", "_act.trk")
     if not any(item.get("label") == "ACT tractogram TRK" for item in outputs.values()):
         add_first("ACT tractogram TRK", "tractography", "csd_act_ifod2.trk")
-    add_parent("WMQL bundles", "bundles", "04_bundles/query_bundle_extraction")
+    # R55: the product folder itself, not the parent of the first file (a <source>/ subfolder).
+    wmql_match = first_containing("04_bundles/query_bundle_extraction")
+    if wmql_match:
+        token = "04_bundles/query_bundle_extraction"
+        add(wmql_match[:wmql_match.index(token) + len(token)], "WMQL bundles", "bundles")
     add_first("Streamline-count connectome", "connectome", "_streamline_count.csv")
     add_first("SIFT2-weighted connectome", "connectome", "_sift2_weighted.csv")
     add_first("Per-stage QC summary", "qc", "06_qc/")

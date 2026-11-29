@@ -738,7 +738,7 @@ class SurfaceBlockTest(unittest.TestCase):
         from shared.surface_runtime import inspect_surface_runtime
 
         licence = self.root / "license.txt"
-        licence.write_text("name\nkey\n")
+        licence.write_text("user@example.edu\n12345\n*Cexample\n FSexample\n")  # R37: the layout usable_license accepts
         self.mac("14.2")
         with mock.patch("shared.surface_license.resolve_surface_license", return_value=licence), \
                 mock.patch("subprocess.run", side_effect=AssertionError("probe must not start")):

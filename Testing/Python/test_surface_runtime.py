@@ -67,6 +67,17 @@ class SurfaceRuntimeTests(unittest.TestCase):
             self.assertTrue(record['build_required'])
             self.assertFalse(missing.exists())
 
+    def test_r37_malformed_license_is_not_available_when_the_probe_raises(self):
+        """R37: the except branch of inspect_surface_runtime must use usable_license, not only is_file and size."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            malformed = root / 'license.txt'
+            malformed.write_text('not a freesurfer license\n')
+            with patch('shared.surface_runtime.subprocess.run', side_effect=OSError('probe cannot start')):
+                record = inspect_surface_runtime(root / 'not-built', license_file=malformed)
+            self.assertFalse(record['components_available'])
+            self.assertFalse(record['license_available'])
+
     def test_read_only_doctor_separates_components_and_personal_activation(self):
         fixture = dict(backend='native', components_available=True, license_available=False, build_required=False)
         with patch('shared.environment.build_dependency_specs', return_value=()), \

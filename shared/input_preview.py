@@ -1018,16 +1018,13 @@ def gradients_ras(affine: Any, bvecs: Any):
     Zero rows stay zero; other rows are returned with unit length.
     """
 
-    import numpy as np
+    from shared import gradient_frame
 
-    matrix = np.asarray(affine, dtype=float)[:3, :3]
-    norms = np.linalg.norm(matrix, axis=0)
-    if not np.all(norms > 0) or not np.all(np.isfinite(matrix)):
-        raise PreviewError("bad_data", "The DWI affine has a zero or invalid voxel axis.")
-    rotation = matrix / norms
-    flip = np.diag([-1.0, 1.0, 1.0]) if np.linalg.det(matrix) > 0 else np.eye(3)
-    vectors = np.asarray(bvecs, dtype=float).reshape(-1, 3)
-    return _unit_rows((rotation @ flip @ vectors.T).T)
+    try:
+        world = gradient_frame.fsl_to_world(bvecs, affine)  # R88: the one rule lives in gradient_frame
+    except ValueError as exc:
+        raise PreviewError("bad_data", f"The DWI gradient directions or affine are invalid: {exc}") from exc
+    return _unit_rows(world)
 
 
 def _build_dtype(dtype: Any):

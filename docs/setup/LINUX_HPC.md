@@ -22,6 +22,9 @@ RHEL/Rocky/Alma 9+). On an older system the bundled MRtrix `mrcrop` and the
 FreeSurfer surface tools fail; the installer and the Environment check warn,
 and other steps such as DTI still run.
 
+The managed Linux install uses a CPU build of PyTorch. GPU PyTorch needs its own
+step; see [GPU execution](GPU_EXECUTION.md).
+
 Install the module using the source/staging instructions in the project README.
 Open **Environment and installation** to configure the selected
 route; the default compact interface has no automatic first-run wizard.

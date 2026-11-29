@@ -36,10 +36,12 @@ def build_cli_plan(targets, user_config, *, doctor=None, wsl_distributions=None,
                           microstructure_dki="dki" in stages)
     # Batch 2 item 5: a saved bundle source can add a tracking algorithm (for example TractCloud on UKF).
     bundle_sources = defaults.get("bundle_sources") or {}
-    try:
-        closure = expand_closure(targets, **closure_kwargs, **({"bundle_sources": bundle_sources} if bundle_sources else {}))
-    except TypeError:  # an older published shared.target_closure without bundle_sources
-        closure = expand_closure(targets, **closure_kwargs)
+    # R56: an older published shared.target_closure has no bundle_sources; test the signature, do not catch a TypeError.
+    import inspect
+
+    if bundle_sources and "bundle_sources" in inspect.signature(expand_closure).parameters:
+        closure_kwargs["bundle_sources"] = bundle_sources
+    closure = expand_closure(targets, **closure_kwargs)
     known = {field.name for field in fields(EnvironmentDoctorConfig)}
     values = {key: defaults[key] for key in ("brain_mask_backend", "brain_mask_device", "pnl_mask_route",
                                              "ddseg_device", "surface_device", "tractcloud_device",

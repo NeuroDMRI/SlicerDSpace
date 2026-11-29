@@ -17,6 +17,26 @@ if str(REPO_ROOT) not in sys.path:
 
 
 class SubjectReportingTest(unittest.TestCase):
+    def test_r55_wmql_key_output_names_the_product_folder_and_source_folders_have_a_note(self) -> None:
+        """R55: the WMQL key output is the product folder, not the first file's <source>/ subfolder; the source
+        subfolders of 04_bundles/* and 05_connectome get a specific note, not the generic one."""
+        from shared.output_tree_report import DIR_NOTES, _describe_dir
+        from shared.reporting import _collect_key_outputs
+
+        files = [{"path": "04_bundles/query_bundle_extraction/ukf/AF.trk"},
+                 {"path": "04_bundles/query_bundle_extraction/csd_act/AF.trk"}]
+        outputs = _collect_key_outputs({}, {"output_root": "", "files": files})
+        wmql = [item for item in outputs if item["label"] == "WMQL bundles"]
+        self.assertEqual([item["path"] for item in wmql], ["04_bundles/query_bundle_extraction"])
+        generic = _describe_dir("04_bundles/query_bundle_extraction/some_other_folder")
+        for path in ("04_bundles/query_bundle_extraction/ukf", "04_bundles/fiber_clustering/csd_act",
+                     "05_connectome/dti_det"):
+            note = _describe_dir(path)
+            self.assertNotEqual(note, generic, path)
+            self.assertNotEqual(note, "输出子目录", path)
+        self.assertIn("UKF", _describe_dir("04_bundles/query_bundle_extraction/ukf"))
+        self.assertEqual(_describe_dir("04_bundles/query_bundle_extraction"), DIR_NOTES["04_bundles/query_bundle_extraction"])
+
     def test_write_subject_reports_from_manifest(self) -> None:
         from shared import subject_layout, write_subject_reports
 

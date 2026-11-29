@@ -68,6 +68,14 @@ DIR_NOTES = {
 }
 
 
+# R55: the per-source subfolders of 04_bundles/<product>/ and 05_connectome/ (named after the tracking source).
+TRACKING_SOURCE_LABELS = {
+    "csd_act": "CSD + ACT",
+    "ukf": "UKF",
+    "dti_det": "DTI 确定性",
+}
+
+
 TASK_LABELS = {
     "bundles_tractcloud": "TractCloud bundle 分割",
     "bundles_wma": "WMA bundle 分割",
@@ -111,6 +119,11 @@ def _describe_dir(path: str) -> str:
         return DIR_NOTES[path]
     if path.endswith("/logs"):
         return "日志目录"
+    parts = path.split("/")
+    source = TRACKING_SOURCE_LABELS.get(parts[-1])
+    if source and ((len(parts) == 3 and parts[0] == "04_bundles" and "/".join(parts[:2]) in DIR_NOTES)
+                   or (len(parts) == 2 and parts[0] == "05_connectome")):
+        return f"基于 {source} 追踪结果的输出子目录"
     if "/regions_" in path:
         return "从 annotation 拆分出的 atlas region label 目录"
     if path.endswith("/100307-release-candidate"):

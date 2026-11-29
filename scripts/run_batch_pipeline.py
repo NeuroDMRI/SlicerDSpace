@@ -515,6 +515,8 @@ def _run_subject(command: list[str], subject: BatchSubject, log_dir: Path, *, en
             if parallel_subjects > 1:
                 # R3-N3: other subjects share the GPU, so the child skips the LE-3 free-memory check.
                 options['env']['SLICERDSPACE_PARALLEL_SUBJECTS'] = str(parallel_subjects)
+            else:
+                options['env'].pop('SLICERDSPACE_PARALLEL_SUBJECTS', None)  # R9: no stale count from the parent
             completed = subprocess.run(command, stdout=stdout, stderr=stderr, **options)
         except OSError as exc:
             stderr.write(f"Could not start subject process: {exc}\n")

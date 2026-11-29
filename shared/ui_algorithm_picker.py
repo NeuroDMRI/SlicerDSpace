@@ -51,7 +51,7 @@ FAMILY_TARGET_ATTRS = {
 ANATOMICAL_PRIORS = {
     "targetSurface": ("Surfaces", "皮层表面"),
     "targetSegmentation": ("Segmentation", "组织分割"),
-    "targetParcellation": ("Parcellation", "大脑分区"),
+    "targetParcellation": ("Parcellation", "脑区分割"),
 }
 
 
@@ -1839,8 +1839,9 @@ def choose_algorithms(owner, family):
     opened_state = popup_state_now(unreadable)
 
     def popup_changed():
-        changed_marker = object()  # a value that cannot be read now counts as changed (Apply shows its error)
-        return popup_state_now(changed_marker) != opened_state
+        # R54: the same sentinel as at open, so a value that fails both times is unchanged; one that became
+        # unreadable (or readable) counts as changed (Apply shows its error).
+        return popup_state_now(unreadable) != opened_state
 
     # Review U1: on macOS a Hide event after which the popup is not visible ends the non-modal wait (see _run_popup).
     wait_enders = []

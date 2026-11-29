@@ -125,6 +125,13 @@ class BuildDeploymentTargetTests(unittest.TestCase):
             self.assertIn('-DARM64', build['environment_flags']['CXXFLAGS'].split())
             self.assertEqual(record['recipe_sha256'], self.core_build.recipe_digest())
 
+    def test_r70_runtime_record_names_the_cmake_toolchain_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fake = FakeBuild(self.core_build, folder)
+            record = fake(dict(), environ=dict(CMAKE_TOOLCHAIN_FILE='/runner/temp/toolchain.cmake'))
+            self.assertEqual(record['build']['environment_flags']['CMAKE_TOOLCHAIN_FILE'],
+                             '/runner/temp/toolchain.cmake')
+
     def test_b2_runtime_without_target_keeps_the_local_build_unchanged(self):
         with tempfile.TemporaryDirectory() as folder:
             fake = FakeBuild(self.core_build, folder)

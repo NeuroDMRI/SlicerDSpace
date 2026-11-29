@@ -363,6 +363,21 @@ class R3ParallelSubjectsGpuCheckTests(unittest.TestCase):
                 self.assertEqual(captured["env"].get(self.ENV), expected)
                 self.assertNotIn("SLICERDSPACE_COHORT_SUBJECT", captured["env"])
 
+    def test_r9_one_subject_child_does_not_inherit_a_stale_parallel_count(self):
+        from scripts import run_batch_pipeline as batch_cli
+
+        captured = {}
+
+        def fake_run(command, **options):
+            captured.update(options)
+            return subprocess.CompletedProcess(command, 0)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {self.ENV: "4"}), mock.patch.object(batch_cli.subprocess, "run", fake_run):
+            subject = batch_cli.BatchSubject("sub-01", Path(tmp) / "sub-01", "glob", "subject_root")
+            batch_cli._run_subject(["python", "x.py"], subject, Path(tmp) / "logs", relay=None, parallel_subjects=1)
+        self.assertNotIn(self.ENV, captured["env"])
+
 
 class PfBundleOrderTests(unittest.TestCase):
     def _bundle(self, root: Path) -> Path:

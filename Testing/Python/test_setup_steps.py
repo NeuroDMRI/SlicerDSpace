@@ -358,6 +358,40 @@ class SetupSelectedPlanInputsTests(unittest.TestCase):
         config, *_ = self.plan_for(["validation"])
         self.assertEqual(config.python_executable, Path(sys.executable))
 
+    def test_r56_a_real_type_error_inside_expand_closure_is_not_retried(self):
+        from shared import target_closure
+
+        calls = []
+        real = target_closure.expand_closure
+
+        def broken(targets, *, tractography_algorithms=("csd_act",), bundle_backends=("wmql",), microstructure_free_water=False,
+                   microstructure_noddi=False, microstructure_dki=False, bundle_sources=None):
+            calls.append(bundle_sources)
+            if len(calls) == 1:
+                raise TypeError("a real bug inside expand_closure")
+            return real(targets)
+
+        with patch.object(target_closure, "expand_closure", broken):
+            with self.assertRaisesRegex(TypeError, "real bug"):
+                self.plan_for(["bundles"], defaults={"bundle_sources": {"tractcloud": "ukf"}})
+        self.assertEqual(len(calls), 1)  # fails before: the TypeError was swallowed and the call retried
+
+    def test_r56_an_older_expand_closure_without_bundle_sources_is_called_without_it(self):
+        from shared import target_closure
+
+        real = target_closure.expand_closure
+        seen = []
+
+        def old_signature(targets, *, tractography_algorithms=("csd_act",), bundle_backends=("wmql",),
+                          microstructure_free_water=False, microstructure_noddi=False, microstructure_dki=False):
+            seen.append(targets)
+            return real(targets, tractography_algorithms=tractography_algorithms, bundle_backends=bundle_backends)
+
+        with patch.object(target_closure, "expand_closure", old_signature):
+            _config, closure, *_ = self.plan_for(["bundles"], defaults={"bundle_sources": {"tractcloud": "ukf"}})
+        self.assertEqual(len(seen), 1)
+        self.assertIn("tractcloud", closure.targets)
+
     def test_s_b5_saved_multi_backend_selections_are_parsed_before_the_closure(self):
         _config, closure, *_ = self.plan_for(["bundles"], defaults={"bundle_backend": "wmql,wma", "tractography_backend": "csd_act,ukf"})
         self.assertIn("wma", closure.targets)  # fails before: "wmql,wma" was passed as one unknown backend

@@ -70,12 +70,14 @@
       "machine": "arm64",
       "dir_name": "python-darwin-arm64",
       "python_version": "3.12",
-      "recipe_sha256": "",
+      "recipe_sha256": "03fd547a8ff1cec056f8fb5342b5b52722016574132624a5ab348af9d61ac58a",
       "asset": "runtime/python/python-runtime-darwin-arm64.tar.gz",
-      "sha256": "",
-      "bytes": 0,
-      "min_macos": "13.0",
-      "published": false,
+      "sha256": "0e78d526bceb7794e6e03db650772d6d6c2bb48d3c93a9585c5e8cf050c4c68e",
+      "bytes": 380150083,
+      "unpacked_bytes": 1487078553,
+      "files": 22380,
+      "min_macos": "14.0",
+      "published": true,
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/assets/python-runtime-darwin-arm64.tar.gz"
     }
   ]

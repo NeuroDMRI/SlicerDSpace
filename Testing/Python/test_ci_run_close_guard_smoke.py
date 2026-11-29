@@ -185,14 +185,13 @@ class WorkflowStepTests(unittest.TestCase):
     def _steps(block):
         return re.split(r"^      - ", block, flags=re.M)[1:]
 
-    def test_repo_only_job_requires_the_smoke_except_on_windows(self):
+    def test_repo_only_job_requires_the_smoke_on_every_os_windows_mesa(self):
         steps = [s for s in self._steps(self.repo_only) if "ci_run_close_guard_smoke.py" in s]
         self.assertEqual(len(steps), 1)
         step = steps[0]
-        # Run 46121498394: PASS on the 4 macOS/Linux jobs; Windows has no OpenGL 3.2 and crashes
-        # before the smoke runs. So the step fails the job on macOS/Linux and is report only on Windows.
-        lines = re.findall(r"(?m)^        continue-on-error:.*$", step)
-        self.assertEqual(lines, ["        continue-on-error: ${{ runner.os == 'Windows' }}"])
+        # Run 46215636686: PASS on all 6 repo-only jobs (Windows through Mesa llvmpipe), so the
+        # step has no continue-on-error and a failure fails the job on every OS.
+        self.assertEqual(re.findall(r"(?m)^        continue-on-error:.*$", step), [])
         self.assertRegex(step, r"(?m)^        timeout-minutes: 10$")
         self.assertIn("if: ${{ !cancelled() }}", step)
         self.assertIn("SLICER_EXE: ${{ steps.slicer.outputs.slicer_exe }}", step)
@@ -208,6 +207,54 @@ class WorkflowStepTests(unittest.TestCase):
 
     def test_full_install_job_does_not_run_it(self):
         self.assertNotIn("ci_run_close_guard_smoke.py", self.full_install)
+
+
+    # ---- Windows: Mesa llvmpipe software OpenGL next to SlicerApp-real.exe (run 46121498394) ----
+    MESA_STEP_NAME = "Windows - install Mesa llvmpipe software OpenGL next to SlicerApp-real.exe"
+    MESA_SHA256 = "997123ef4ce8896204ab912d5b54f19372c487ff9835bcefafa2fca23b8953c2"
+
+    def _mesa_steps(self):
+        # A step chunk also holds the comment lines above the next step, so select by the step name.
+        return [s for s in self._steps(self.repo_only) if s.startswith("name: " + self.MESA_STEP_NAME)]
+
+    def test_windows_mesa_exactly_one_step_in_repo_only(self):
+        names = re.findall(r"(?m)^      - name: (.*)$", self.repo_only)
+        self.assertEqual([n for n in names if "Mesa" in n], [self.MESA_STEP_NAME])
+        self.assertEqual(len(self._mesa_steps()), 1)
+
+    def test_windows_mesa_step_runs_only_on_windows_in_bash(self):
+        step = self._mesa_steps()[0]
+        self.assertIn("if: runner.os == 'Windows'", step)
+        self.assertRegex(step, r"(?m)^        shell: bash$")
+        self.assertIn("SLICER_HOME: ${{ steps.slicer.outputs.slicer_home }}", step)
+
+    def test_windows_mesa_download_is_pinned_and_checked(self):
+        step = self._mesa_steps()[0]
+        self.assertIn("MESA_VERSION=26.2.5", step)
+        self.assertIn("MESA_SHA256=" + self.MESA_SHA256, step)
+        self.assertIn("sha256sum -c", step)
+        self.assertIn("mesa3d-${MESA_VERSION}-release-msvc.7z", step)
+
+    def test_windows_mesa_extracts_both_dlls_next_to_the_real_exe(self):
+        step = self._mesa_steps()[0]
+        self.assertIn("x64/opengl32.dll", step)
+        self.assertIn("x64/libgallium_wgl.dll", step)
+        self.assertIn('-o"$SLICER_HOME/bin"', step)
+
+    def test_windows_mesa_selects_llvmpipe_for_later_steps(self):
+        step = self._mesa_steps()[0]
+        self.assertIn('echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"', step)
+
+    def test_windows_mesa_step_order(self):
+        names = re.findall(r"(?m)^      - name: (.*)$", self.repo_only)
+        self.assertIn(self.MESA_STEP_NAME, names)
+        smoke = names.index("Run the headless smoke through real Slicer")
+        mesa = names.index(self.MESA_STEP_NAME)
+        guard = names.index("Run the close guard smoke through real Slicer")
+        self.assertTrue(smoke < mesa < guard)
+
+    def test_windows_mesa_not_in_full_install_job(self):
+        self.assertNotIn("mesa-dist-win", self.full_install)
 
 
 if __name__ == "__main__":

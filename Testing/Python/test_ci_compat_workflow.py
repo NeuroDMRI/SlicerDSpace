@@ -63,10 +63,13 @@ class WorkflowStaticTests(unittest.TestCase):
             if jobs is not None:
                 strategy = jobs[job]["strategy"]
                 self.assertIs(strategy["fail-fast"], False)
-                self.assertEqual(set(strategy["matrix"]["os"]), {"ubuntu-22.04", "windows-2022", "macos-15"})
+                # The os list is an expression of the dispatch input "os" (test_ci_compat_matrix_scope_inputs.py).
+                self.assertEqual(set(re.findall(r"(?:ubuntu|windows|macos)-\d+(?:\.\d+)?", strategy["matrix"]["os"])),
+                                 {"ubuntu-22.04", "windows-2022", "macos-15"})
                 self.assertEqual(set(strategy["matrix"]["slicer"]), {"5.10.0", "5.12.4"})
                 self.assertEqual(jobs[job]["timeout-minutes"], 90)
-        self.assertEqual(self.text.count("os: [ubuntu-22.04, windows-2022, macos-15]"), 2)
+        # Default input "os" = all: the fallback of the expression is the three runners.
+        self.assertEqual(self.text.count("""'["ubuntu-22.04","windows-2022","macos-15"]') }}"""), 2)
         self.assertEqual(self.text.count("slicer: ['5.10.0', '5.12.4']"), 2)
         self.assertEqual(self.text.count("fail-fast: false"), 2)
         self.assertEqual(self.text.count("timeout-minutes: 90"), 2)

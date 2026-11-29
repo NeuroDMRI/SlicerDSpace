@@ -9,7 +9,7 @@ name: Slicer compatibility matrix (real stock Slicer)
 #                check proves absent); any other outcome fails (see judge_blocked_task in
 #                Testing/Python/slicer_ci_compat_smoke.py).
 #                A step also runs Testing/Python/slicer_close_guard_smoke.py with a visible main window
-#                (xvfb on Linux): required on macOS and Linux, report only on Windows (no OpenGL 3.2).
+#                (xvfb on Linux; Mesa llvmpipe software OpenGL on Windows), required on every OS.
 #   full-install stock Slicer + the released v1.0.0 base asset installed by the website installer, then
 #                this checkout overlaid on the installed layout (heavy, about 1.5 GB download).
 #                The DTI worker run is required to pass. Linux also scans ELF files for GLIBC (X8);
@@ -17,11 +17,43 @@ name: Slicer compatibility matrix (real stock Slicer)
 #                RHEL/Rocky/Alma 9+). A bundle that needs more than 2.34 fails CI.
 #
 # Start it from the Actions tab or with: gh workflow run slicer-compat-matrix.yml --ref <branch>
+# The defaults run all 12 jobs with both unit suites. To scope a run, set the inputs os, variant and unit, e.g.:
+#   gh workflow run slicer-compat-matrix.yml --ref <branch> -f os=windows -f variant=repo-only -f unit=none
 # (manual only: the repository policy forbids push/schedule triggers).
 # No secrets are used beyond the automatic GITHUB_TOKEN (read-only, for gh release download).
 
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: 'Runner OS to run (all = ubuntu-22.04, windows-2022 and macos-15)'
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - linux
+          - windows
+          - macos
+      variant:
+        description: 'Which job to run (both = repo-only and full-install)'
+        type: choice
+        required: false
+        default: both
+        options:
+          - both
+          - repo-only
+          - full-install
+      unit:
+        description: 'Which jobs run the unit-test suite (none = skip it everywhere)'
+        type: choice
+        required: false
+        default: both
+        options:
+          - both
+          - repo-only
+          - full-install
+          - none
 
 permissions:
   contents: read
@@ -37,13 +69,14 @@ env:
 
 jobs:
   repo-only:
+    if: ${{ inputs.variant != 'full-install' }}
     name: repo-only (${{ matrix.os }}, Slicer ${{ matrix.slicer }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022, macos-15]
+        os: ${{ fromJSON(inputs.os == 'linux' && '["ubuntu-22.04"]' || inputs.os == 'windows' && '["windows-2022"]' || inputs.os == 'macos' && '["macos-15"]' || '["ubuntu-22.04","windows-2022","macos-15"]') }}
         slicer: ['5.10.0', '5.12.4']
     steps:
       - uses: actions/checkout@v4
@@ -131,12 +164,29 @@ jobs:
           python .github/scripts/ci_run_slicer_smoke.py --slicer-exe "$SLICER_EXE" --module-dir "$MODULE_DIR" \
             --mode repo-only --pipeline optional
 
+      # The windows-2022 runner has no OpenGL 3.2, so SlicerApp-real.exe crashed before the close guard
+      # smoke ran (osmesa.dll not found, run 46121498394). Deploy Mesa llvmpipe per app next to the exe.
+      # Pinned to mesa-dist-win 26.2.5: the 26.2.6 MSVC build has a known regression without OpenGL.
+      - name: Windows - install Mesa llvmpipe software OpenGL next to SlicerApp-real.exe
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SLICER_HOME: ${{ steps.slicer.outputs.slicer_home }}
+        run: |
+          MESA_VERSION=26.2.5
+          MESA_SHA256=997123ef4ce8896204ab912d5b54f19372c487ff9835bcefafa2fca23b8953c2
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-msvc.7z"
+          echo "${MESA_SHA256}  mesa.7z" | sha256sum -c -
+          7z e -y mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll -o"$SLICER_HOME/bin"
+          ls -l "$SLICER_HOME/bin/opengl32.dll" "$SLICER_HOME/bin/libgallium_wgl.dll" "$SLICER_HOME/bin/SlicerApp-real.exe"
+          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
+
       # The close guard smoke needs a visible main window (xvfb on Linux). Its JSON `passed` field
-      # decides. Required on macOS and Linux (PASS on all 4, run 46121498394). Report only on Windows:
-      # the runner has no OpenGL 3.2, so Slicer crashes before the smoke runs (osmesa.dll not found).
+      # decides; a failure fails the job on every OS (PASS on all 6 repo-only jobs, run 46215636686,
+      # Windows through the Mesa llvmpipe step above).
       - name: Run the close guard smoke through real Slicer
         if: ${{ !cancelled() }}
-        continue-on-error: ${{ runner.os == 'Windows' }}
         timeout-minutes: 10
         shell: bash
         env:
@@ -152,7 +202,7 @@ jobs:
       # and scipy there: the tests use the numpy and scipy of Slicer itself.
       # This step is not continue-on-error: a broken install must show.
       - name: Install the unit-test dependencies for PythonSlicer (own directory)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.unit != 'none' && inputs.unit != 'full-install' }}
         shell: bash
         env:
           PYTHON_SLICER: ${{ steps.slicer.outputs.python_slicer }}
@@ -178,7 +228,7 @@ jobs:
           PY
 
       - name: Unit test suite under the real PythonSlicer (report only)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.unit != 'none' && inputs.unit != 'full-install' }}
         continue-on-error: true
         # 60, not 40: macOS suites take 26-39 min, and a slow runner passed 40 (run 46098276374).
         timeout-minutes: 60
@@ -207,13 +257,14 @@ jobs:
           retention-days: 14
 
   full-install:
+    if: ${{ inputs.variant != 'repo-only' }}
     name: full-install (${{ matrix.os }}, Slicer ${{ matrix.slicer }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022, macos-15]
+        os: ${{ fromJSON(inputs.os == 'linux' && '["ubuntu-22.04"]' || inputs.os == 'windows' && '["windows-2022"]' || inputs.os == 'macos' && '["macos-15"]' || '["ubuntu-22.04","windows-2022","macos-15"]') }}
         slicer: ['5.10.0', '5.12.4']
     steps:
       - uses: actions/checkout@v4
@@ -359,7 +410,7 @@ jobs:
       # so the resource problem comes with the installed bundle. The cause is
       # not proven. The suite is report-only, and the smoke above is the gate.
       - name: Unit test suite under the real PythonSlicer (report only)
-        if: ${{ runner.os != 'macOS' && !cancelled() }}
+        if: ${{ runner.os != 'macOS' && !cancelled() && inputs.unit != 'none' && inputs.unit != 'repo-only' }}
         continue-on-error: true
         timeout-minutes: 60
         shell: bash

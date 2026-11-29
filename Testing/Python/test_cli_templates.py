@@ -269,7 +269,9 @@ class CliTemplatesTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('bash'), 'Bash unavailable')
     def test_bash_snippets_have_valid_syntax(self):
         commands = [blocks(GUIDES[0], 'setup')['bash'], *blocks(GUIDES[0], 'template').values()]
-        result = subprocess.run(['bash', '-n'], input='\n'.join(commands).encode('utf-8'), capture_output=True)
+        # Absolute path: on Windows a bare 'bash' finds System32\bash.exe (WSL launcher) before PATH.
+        result = subprocess.run([shutil.which('bash'), '-n'], input='\n'.join(commands).encode('utf-8'),
+                                capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
 
     @unittest.skipUnless(shutil.which('bash') and os.name != 'nt', 'POSIX Bash fixture required')

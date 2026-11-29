@@ -112,12 +112,12 @@ def _symlink_canonical_output(src: Path, dest: Path, *, copy_only: bool = False)
         elif src.is_file():
             shutil.copy2(src, dest)
         return
+    # Relative on every OS, so moving the subject folder keeps the link valid (Windows with symlink rights too).
     link_target: Path | str = src
-    if os.name == "posix":
-        try:
-            link_target = os.path.relpath(src.resolve(), dest.parent.resolve())
-        except ValueError:
-            link_target = src
+    try:
+        link_target = os.path.relpath(src.resolve(), dest.parent.resolve())
+    except ValueError:  # another Windows drive: no relative path exists
+        link_target = src
     try:
         dest.symlink_to(link_target, target_is_directory=True)
     except OSError:

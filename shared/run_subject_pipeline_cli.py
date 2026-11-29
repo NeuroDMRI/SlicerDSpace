@@ -1338,5 +1338,27 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _utf8_stdio_on_windows() -> None:
+    """X1 for command-line runs: write stdout and stderr as UTF-8 on Windows.
+
+    Slicer 5.10 on Windows gives a piped or redirected stdout the ANSI code page (cp1252) with strict
+    errors, so a print of a non-ASCII path (``nhdr_write`` prints the input path) raises
+    ``UnicodeEncodeError`` and ends the run. The GUI worker already sets ``PYTHONUTF8=1``; a batch
+    child or a redirected terminal run of this script does not. Only the ``__main__`` blocks of this
+    script and of the repository-root ``run_subject_pipeline.py`` call it. A UTF-8 stream (console,
+    ``PYTHONUTF8``) and an explicit ``PYTHONIOENCODING`` (the caller's choice) are unchanged.
+    """
+    if sys.platform != "win32" or os.environ.get("PYTHONIOENCODING"):
+        return
+    for stream in (sys.stdout, sys.stderr):
+        encoding = str(getattr(stream, "encoding", "") or "").lower().replace("-", "").replace("_", "")
+        if encoding not in {"utf8", "cp65001"} and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 if __name__ == "__main__":
+    _utf8_stdio_on_windows()
     raise SystemExit(main())

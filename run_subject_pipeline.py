@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-from shared.run_subject_pipeline_cli import main
+from shared.run_subject_pipeline_cli import _utf8_stdio_on_windows, main
 
 
 if __name__ == "__main__":
+    _utf8_stdio_on_windows()
     raise SystemExit(main())

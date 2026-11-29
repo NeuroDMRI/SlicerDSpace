@@ -1,6 +1,6 @@
 """Full-workflow selection and safe GPU admission for real cohort benchmarks."""
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import json
 import tempfile
 import time
@@ -71,7 +71,9 @@ class HeterogeneousCampaignTests(unittest.TestCase):
                         result = preflight(record, root, {})
                         self.assertEqual(result['blocked_targets'], [])
                         self.assertEqual(result['task_plan'], {'blocked': 0})
-                self.assertEqual(run.call_args.args[0][3], '/snapshot/shared/run_subject_pipeline_cli.py')
+                # The product passes a native path: backslashes on Windows.
+                self.assertEqual(PureWindowsPath(run.call_args.args[0][3]).as_posix(),
+                                 '/snapshot/shared/run_subject_pipeline_cli.py')
                 self.assertEqual(run.call_args.kwargs['env']['CUDA_VISIBLE_DEVICES'], '0')
                 self.assertEqual(run.call_count, 1 if blocked else 2)
 

@@ -45,7 +45,8 @@ def _pnl_options(root: Path) -> dict:
     nib.save(nib.Nifti1Image(np.ones((5, 5, 5), np.float32), np.eye(4)), models / "IITmean_b0_256.nii.gz")
     for view in ("sagittal", "coronal", "axial"):
         (models / f"{view}.pt").write_text("test weights")
-    python = _write_fake_command(
+    # Windows: the fake is PythonSlicer.cmd, which the product treats as an external Python (no PYTHONPATH).
+    python = _write_fake_with_test_imports(
         root / "slicer bin" / "PythonSlicer",
         "import json, pathlib, sys\n"
         "import nibabel as nib\n"
@@ -281,6 +282,17 @@ class PreprocessingMaskIntegrationTest(unittest.TestCase):
             result = subprocess.run([str(fake)], env=env, capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(), "7")
+
+    def test_fake_pythonslicer_carries_the_test_import_path(self):
+        """Windows CI: the fake is ``PythonSlicer.cmd``, a name that ``is_slicer_python`` rejects.
+
+        The product then removes PYTHONPATH from the child (``external_python_environment``) and the fake's
+        ``import nibabel`` failed (run 46246407403). The fake must be written like the dwifslpreproc fakes (M7).
+        """
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch(f"{__name__}._write_fake_with_test_imports", wraps=_write_fake_with_test_imports) as spy:
+            _pnl_options(Path(tmp))
+        self.assertEqual([call.args[0].name for call in spy.call_args_list], ["PythonSlicer"])
 
     def test_provided_missing_mask_fails_without_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:

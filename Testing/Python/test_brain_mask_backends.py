@@ -149,16 +149,21 @@ FAKE_COMMAND = textwrap.dedent(
 )
 
 
-def write_fake_command(tool: Path, mode: str, *, behavior: str = "valid") -> Path:
+def write_fake_command(tool: Path, mode: str, *, behavior: str = "valid", launcher: Path | None = None) -> Path:
+    # Windows CI: the fake is PythonSlicer.cmd, not a Slicer interpreter name, so the product gives it an
+    # environment without PYTHONPATH, where the job's nibabel lives. The fake carries the test's import path
+    # itself; appended, so the child's own site-packages keep priority.
+    paths = [entry for entry in sys.path if isinstance(entry, str) and entry]
     body = (
+        f"import sys\nsys.path.extend(p for p in {paths!r} if p not in sys.path)\n"
         f"MODE = {mode!r}\nBEHAVIOR = {behavior!r}\n"
         f"RECORD = {str(command_record(tool))!r}\n" + FAKE_COMMAND
     )
     if os.name == "nt":
         from win_test_helpers import write_fake_python_cli
-        return write_fake_python_cli(tool, body)
+        return write_fake_python_cli(tool, body, launcher=launcher)
     tool.parent.mkdir(parents=True, exist_ok=True)
-    tool.write_text(f"#!{sys.executable}\n" + body, encoding="ascii")
+    tool.write_text(f"#!{launcher or sys.executable}\n" + body, encoding="utf-8")
     tool.chmod(0o755)
     return tool
 
@@ -426,6 +431,32 @@ class BrainMaskBackendsTest(unittest.TestCase):
                 inspect_brain_mask_backend(config)
         with self.assertRaisesRegex(ValueError, "Brain mask backend .auto. is not known.*pnl_cnn.*provided"):
             self.generate(BrainMaskConfig(backend="auto"))
+
+    def test_fake_pythonslicer_imports_a_package_reachable_only_through_pythonpath(self) -> None:
+        """Windows CI: the fake is ``PythonSlicer.cmd``, a name that ``is_slicer_python`` rejects.
+
+        The product then builds ``external_python_environment``, which removes PYTHONPATH, and the CI job reaches
+        nibabel only through PYTHONPATH (run 46246407403: "No module named 'nibabel'" in the fake child). A
+        non-Slicer name on every host gives the same environment; the package exists only on PYTHONPATH.
+        """
+        from shared.external_process import _default_slicer_python, python_tool_environment
+
+        site = self.root / "ci test site"
+        site.mkdir()
+        (site / "w_n_ci_only_package.py").write_text("VALUE = 7\n", encoding="ascii")
+        self.pythonslicer = self.root / "Slicer with spaces" / "bin" / "PythonSlicer.cmd"
+        # POSIX: python-real cannot start without Slicer's PYTHONHOME; Windows CI starts the PythonSlicer launcher.
+        launcher = None if os.name == "nt" else (_default_slicer_python() or Path(sys.executable))
+        sitewide = str(site)
+        with patch.dict(os.environ, {"PYTHONPATH": sitewide}), patch.object(sys, "path", [*sys.path, sitewide]), \
+                patch.object(sys.modules[__name__], "FAKE_COMMAND", "import w_n_ci_only_package\n" + FAKE_COMMAND):
+            write_fake_command(self.pythonslicer, "pnl_cnn", launcher=launcher)
+            config = BrainMaskConfig(brain_mask_device="cpu", pnl_mask_model_dir=fake_pnl_models(self.root),
+                                     pnl_mask_route="native")
+            self.assertNotIn("PYTHONPATH", python_tool_environment(self.pythonslicer, {}))
+            result = self.generate(config)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(self.calls(self.pythonslicer)), 1)
 
     def test_pnl_native_adapter_interface_output_and_environment(self) -> None:
         config = replace(fake_pnl_config(self.root), threads=3)

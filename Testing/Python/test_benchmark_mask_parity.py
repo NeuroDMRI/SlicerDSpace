@@ -340,6 +340,27 @@ class InputTest(unittest.TestCase):
             self.assertEqual(len(list(rotated.parent.glob("mean_b0_rot2.nii.gz.stale-*"))), 1)
             self.assertEqual(baseline.stat().st_mtime_ns, baseline_before)
 
+    @skip_unless_symlinks
+    def test_reuse_accepts_the_windows_extended_length_link_target(self):
+        # Windows os.readlink returns "\\?\C:\...\c.nii.gz" for a link made to "C:\...\c.nii.gz" (CI run
+        # 46246407403); the existing input links must still be accepted on the second prepare_case.
+        real_readlink = os.readlink
+
+        def windows_readlink(path, *args, **kwargs):
+            target = real_readlink(path, *args, **kwargs)
+            return target if target.startswith("\\\\?\\") else "\\\\?\\" + target  # real Windows adds it already
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            case = as_paths(write_case(root, "c"))
+            folder = root / "out"
+            first = parity.prepare_case(case, folder)
+            with patch.object(os, "readlink", windows_readlink):
+                self.assertEqual(parity.prepare_case(case, folder), first)
+                other = dict(case, dwi=root / "other.nii.gz")
+                with self.assertRaisesRegex(ValueError, "points to"):
+                    parity.prepare_case(other, folder)
+
 
 class NativeReuseTest(unittest.TestCase):
     """A-C2: a native run is reused only with an equal fingerprint of its inputs, code, parameters and threads."""
@@ -389,6 +410,10 @@ class NativeReuseTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_NIBABEL and HAS_SITK and HAS_SCIPY, "nibabel, SimpleITK and scipy are required")
+# The reference arm is the managed PNL/ANTs route: the worker starts the managed Python and then
+# antsRegistrationSyNQuick.sh by path. Both are POSIX programs, and the product reports this route as
+# unavailable on Windows (shared/brain_mask.py: "PNL CNN requires a POSIX external runtime").
+@unittest.skipIf(os.name == "nt", "the managed PNL/ANTs reference arm is POSIX-only")
 class ReferenceArmTest(unittest.TestCase):
     """The real reference worker and driver against a fake pnl_brain_mask package and fake ANTs."""
 

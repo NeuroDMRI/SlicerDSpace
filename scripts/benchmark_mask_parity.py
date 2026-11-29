@@ -138,6 +138,14 @@ def read_json(path: Path):
         return None
 
 
+def link_target(link: Path) -> str:
+    """``os.readlink`` without the extended-length prefix that Windows adds (``\\\\?\\C:\\...``)."""
+    target = os.readlink(link)
+    if target.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + target[8:]
+    return target[4:] if target.startswith("\\\\?\\") else target
+
+
 def printed_threads(text: str):
     """The last "Number of threads:" value that antsRegistrationSyNQuick.sh printed (synquick.sh:228)."""
     found = THREADS_LINE.findall(text)
@@ -378,8 +386,8 @@ def prepare_case(case: dict, folder: Path) -> dict:
         link = inputs / name
         if not link.is_symlink():
             link.symlink_to(case[key])
-        elif Path(os.readlink(link)) != case[key]:
-            raise ValueError(f"{link} points to {os.readlink(link)}, not {case[key]}")
+        elif Path(link_target(link)) != case[key]:
+            raise ValueError(f"{link} points to {link_target(link)}, not {case[key]}")
         links[key] = link
     baseline = baselines / "mean_b0.nii.gz"
     rotated = baselines / "mean_b0_rot2.nii.gz"

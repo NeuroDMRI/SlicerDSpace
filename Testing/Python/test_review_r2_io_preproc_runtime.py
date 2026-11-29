@@ -13,6 +13,8 @@ Covers:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -133,6 +135,40 @@ class Item3WindowsChinesePathAndUkfAvx2Tests(unittest.TestCase):
             self.assertTrue(probe.is_file())
         self.assertFalse(stage_dir.exists())
 
+    def test_cli_entry_writes_chinese_path_to_strict_cp1252_stdio_on_windows(self) -> None:
+        # Slicer 5.10 on Windows: a redirected stdout (batch child log, terminal pipe) is strict cp1252.
+        import shared.run_subject_pipeline_cli as cli
+
+        line = "Converting  D:\\测试被试\\input\\data.nii.gz\n"
+        # (platform, PYTHONIOENCODING, expected encoding). An explicit PYTHONIOENCODING is the caller's choice.
+        cases = (("win32", None, "utf-8"), ("linux", None, "cp1252"), ("win32", "cp1252", "cp1252"))
+        for platform, io_encoding, expected in cases:
+            with self.subTest(platform=platform, PYTHONIOENCODING=io_encoding):
+                # newline="": no "\n" -> "\r\n" translation on real Windows, so the byte compare is exact.
+                streams = [io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict", newline="")
+                           for _ in range(2)]
+                environment = {} if io_encoding is None else {"PYTHONIOENCODING": io_encoding}
+                with mock.patch.object(sys, "platform", platform), mock.patch.object(sys, "stdout", streams[0]), \
+                        mock.patch.object(sys, "stderr", streams[1]), mock.patch.dict(os.environ, environment):
+                    if io_encoding is None:
+                        os.environ.pop("PYTHONIOENCODING", None)
+                    cli._utf8_stdio_on_windows()
+                for stream in streams:
+                    self.assertEqual(stream.encoding, expected)
+                if expected == "utf-8":
+                    for stream in streams:
+                        stream.write(line)
+                        stream.flush()
+                        self.assertEqual(stream.buffer.getvalue().decode("utf-8"), line)
+        # Both entry points (the packaged module and the repository-root wrapper) set it up before main().
+        root = Path(cli.__file__).resolve().parents[1]
+        for script in (Path(cli.__file__), root / "run_subject_pipeline.py"):
+            with self.subTest(entry=script.name):
+                source = script.read_text(encoding="utf-8")
+                entry = source[source.index('if __name__ == "__main__":'):]
+                self.assertIn("_utf8_stdio_on_windows()", entry)
+                self.assertLess(entry.index("_utf8_stdio_on_windows()"), entry.index("main()"))
+
     @unittest.skipUnless(sys.platform == "win32", "Live Windows Teem/PythonSlicer Chinese-path regression test")
     def test_live_windows_native_dti_teem_succeeds_in_chinese_directory(self) -> None:
         import shared.pipeline as sp
@@ -142,7 +178,9 @@ class Item3WindowsChinesePathAndUkfAvx2Tests(unittest.TestCase):
         except ImportError:
             self.skipTest("vtkTeem is unavailable outside Slicer Python")
 
-        with tempfile.TemporaryDirectory() as td:
+        # The product prints the Chinese path (nhdr_write). Its workers get UTF-8 stdio (PYTHONUTF8,
+        # PYTHONIOENCODING; X1), but this test's stdout is a strict cp1252 pipe on Slicer 5.10 CI.
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()):
             root = Path(td) / "测试被试_中文路径_DTI"
             _write_tiny_dwi_subject(root, subject_id="sub_zh")
             inp = root / "input"

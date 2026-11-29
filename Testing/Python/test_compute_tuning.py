@@ -112,7 +112,10 @@ class ComputeTuningTests(unittest.TestCase):
             # repeats)), each about 6 s of imports on an Apple M4 under Rosetta; the macOS CI runner passed 120 s
             # (run 46100158222), and so did a local run on efficiency cores (taskpolicy -c background).
             result = subprocess.run(command,capture_output=True,text=True,timeout=600)
-            self.assertEqual(result.returncode,0,result.stderr+'\n'+result.stdout)
+            # The probe children write their tracebacks to files; show the first failed one.
+            child_errors = [text[-4000:] for text in (path.read_text(errors='replace') for path in
+                            sorted(Path(tmp).rglob('*.stderr.log'))) if 'Traceback' in text] if result.returncode else []
+            self.assertEqual(result.returncode,0,result.stderr+'\n'+result.stdout+'\n'+''.join(child_errors[:1]))
             profile = json.loads(output.read_text())
             self.assertEqual(len(profile['profiles']),2)
             for row in profile['profiles'].values():

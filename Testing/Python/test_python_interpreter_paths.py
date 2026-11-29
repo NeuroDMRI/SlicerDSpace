@@ -53,7 +53,8 @@ class InterpreterPathTests(VenvLinkCase):
         from shared.external_process import interpreter_path
 
         self.assertEqual(interpreter_path(self.link), self.link)
-        with mock.patch.dict(os.environ, {"HOME": str(self.tmp)}):
+        # Windows expanduser reads USERPROFILE, not HOME.
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp)}):
             self.assertEqual(interpreter_path(Path("~/venv/bin/python")), self.link)
 
     @skip_unless_symlinks

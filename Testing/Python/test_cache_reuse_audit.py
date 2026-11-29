@@ -288,6 +288,36 @@ class DDSurferReuseAuditTests(unittest.TestCase):
 
 
 class SurfacePostprocessReuseAuditTests(unittest.TestCase):
+    def test_canonical_output_link_survives_a_subject_move_on_a_windows_host(self) -> None:
+        # CI run 46246407403 (Windows, symlinks allowed): the link was absolute on nt, so it dangled after the
+        # subject folder moved. Only postprocess_release sees os.name == "nt"; the link must still be relative.
+        import types
+        from win_test_helpers import can_create_symlinks
+        from anatomy.surface import postprocess_release
+
+        if not can_create_symlinks():
+            self.skipTest("OS symlink creation requires Developer Mode or elevated privileges on Windows")
+
+        class WindowsOs(types.ModuleType):
+            name = "nt"
+
+            def __getattr__(self, attribute):
+                return getattr(os, attribute)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            source = base / "old" / "sub01" / "cache" / "fs" / "surf"
+            source.mkdir(parents=True)
+            (source / "lh.thickness").write_bytes(b"thickness")
+            destination = base / "old" / "sub01" / "cache" / "structural" / "surf"
+            with mock.patch.object(postprocess_release, "os", WindowsOs("os")):
+                postprocess_release._symlink_canonical_output(source, destination)
+            self.assertTrue(destination.is_symlink())
+            self.assertFalse(os.path.isabs(os.readlink(destination)))
+            shutil.move(str(base / "old"), str(base / "new"))
+            moved = base / "new" / "sub01" / "cache" / "structural" / "surf" / "lh.thickness"
+            self.assertEqual(moved.read_bytes(), b"thickness")
+
     def test_postprocess_reuses_across_move_mtime_and_runtime_relocation(self) -> None:
         from anatomy.surface.postprocess_release import DDSurferPostprocessConfig, run_ddsurfer_postprocess
         from shared.io_layout import subject_layout
@@ -322,8 +352,8 @@ class SurfacePostprocessReuseAuditTests(unittest.TestCase):
                 result = run_ddsurfer_postprocess(cfg)
                 self.assertTrue(_surface_postprocess_complete(root, "sub01"))
 
-                # POSIX canonical output links must be relative so folder moves keep them intact.
-                if os.name == "posix" and (result.structural_root / "surf").is_symlink():
+                # Canonical output links must be relative on every OS so folder moves keep them intact.
+                if (result.structural_root / "surf").is_symlink():
                     self.assertFalse(os.path.isabs(os.readlink(result.structural_root / "surf")))
 
                 # 1. mtime_ns bump on outputs must NOT invalidate (sha256 matches!).

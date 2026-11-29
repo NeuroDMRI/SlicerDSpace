@@ -54,9 +54,13 @@ class DocumentationTest(unittest.TestCase):
                     for name in READMES]
         self.assertEqual(*commands)
         self.assertFalse(any('--clean' in command for command in commands[0]))
-        if shutil.which('bash'):
-            checked = subprocess.run(['bash', '-n'], input='\n'.join(commands[0]), text=True, capture_output=True)
-            self.assertEqual(checked.returncode, 0, checked.stderr)
+        bash = shutil.which('bash')
+        if bash:
+            # Absolute path: on Windows a bare 'bash' finds System32\bash.exe (WSL launcher) before PATH.
+            # LF bytes: text mode would write CRLF on Windows.
+            checked = subprocess.run([bash, '-n'], input='\n'.join(commands[0]).encode('utf-8'),
+                                     capture_output=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr.decode('utf-8', errors='replace'))
 
     def test_readme_cli_example_is_a_strict_nonexecuting_dti_check(self):
         for name in READMES:

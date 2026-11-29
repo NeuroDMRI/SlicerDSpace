@@ -10,6 +10,7 @@ from itertools import combinations_with_replacement
 import json
 from math import factorial
 from pathlib import Path
+import sys
 
 import numpy as np
 import scipy
@@ -22,6 +23,15 @@ from scipy.linalg.lapack import dgelsy, dgelsy_lwork, dgeqp3, dormqr
 # Unknown releases retain their public solver, not a guessed ABI/threshold.
 _DIRECT_GELSY = (tuple(scipy.__version__.split('.')[:2]) in {('1', '13'), ('1', '17')}
                  or scipy.__version__ == '1.18.1')
+
+# float64 machine epsilon as a Python float. Do not use np.finfo(float).eps in
+# array arithmetic: on Windows (64-bit longdouble) numpy >= 2.4 can return the
+# longdouble finfo for float64 when np.finfo(np.longdouble) was the first finfo
+# call (nibabel.casting does this at import). Its eps is then a np.longdouble,
+# np.maximum(float64_array, eps) becomes a longdouble array, and np.linalg
+# raises "array type float64 is unsupported in linalg". A Python float keeps
+# float64 and has the same value, so results are unchanged.
+_F64_EPS = sys.float_info.epsilon
 
 
 def _design_setup(design):
@@ -67,7 +77,7 @@ def _cached_ols_qr(shape, content, lwork):
 
 @lru_cache(maxsize=32)
 def _gelsy_workspace_nrhs(rows, columns, nrhs):
-    size, info = dgelsy_lwork(rows, columns, nrhs, np.finfo(np.float64).eps)
+    size, info = dgelsy_lwork(rows, columns, nrhs, _F64_EPS)
     if info != 0:
         raise ValueError('LAPACK gelsy workspace query failed')
     return int(size)
@@ -98,7 +108,7 @@ def _ols_initial(scaled, logs):
 
 @lru_cache(maxsize=32)
 def _gelsy_workspace(rows, columns):
-    size, info = dgelsy_lwork(rows, columns, 1, np.finfo(np.float64).eps)
+    size, info = dgelsy_lwork(rows, columns, 1, _F64_EPS)
     if info != 0:
         raise ValueError('LAPACK gelsy workspace query failed')
     return int(size)
@@ -113,7 +123,7 @@ def _weighted_qr(matrix, observed):
     rows, columns = matrix.shape
     _, solution, _, rank, info = dgelsy(
         matrix, observed, np.zeros((columns, 1), dtype=np.int32),
-        np.finfo(np.float64).eps, _gelsy_workspace(rows, columns), False, False)
+        _F64_EPS, _gelsy_workspace(rows, columns), False, False)
     if info != 0:
         raise ValueError('LAPACK gelsy failed with info=' + str(info))
     return solution[:columns], rank
@@ -198,7 +208,7 @@ def fit_wlls(signals, design, *, solver="reference"):
         return output
     scale, scaled = prepared
     valid = np.isfinite(signals).all(axis=1)
-    logs = np.log(np.maximum(signals[valid], np.finfo(float).eps))
+    logs = np.log(np.maximum(signals[valid], _F64_EPS))
     return _fit_logged_signals(logs, np.flatnonzero(valid), len(signals), scale, scaled, solver)
 
 
@@ -255,7 +265,7 @@ def _cached_grid_operator(scaled_shape, scaled_bytes, grid_shape, grid_bytes):
     e0 = np.zeros((1, M), dtype=np.float64)
     e0[0, 0] = 1.0
     h0 = (scaled @ _ols_initial(scaled, e0))[:, 0]
-    log_grid = np.log(np.maximum(grid, np.finfo(float).eps))
+    log_grid = np.log(np.maximum(grid, _F64_EPS))
     S = len(log_grid)
     l_min, l_max = float(log_grid[0]), float(log_grid[-1])
     l_mid = 0.5 * (l_min + l_max)
@@ -337,7 +347,7 @@ class _SyntheticB0Fitter:
         selected = signals[self.indices].copy()
         self._positive_nonb0 = (selected[:, 1:] > 0).all(axis=1)
         selected[:, 0] = 1.0
-        self.logs = np.log(np.maximum(selected, np.finfo(float).eps))
+        self.logs = np.log(np.maximum(selected, _F64_EPS))
         self._work_logs = self.logs.copy()
 
     def fit(self, b0):
@@ -351,12 +361,12 @@ class _SyntheticB0Fitter:
         if valid.all():
             indices = self.indices
             logs = self._work_logs
-            logs[:, 0] = np.log(np.maximum(baseline, np.finfo(float).eps))
+            logs[:, 0] = np.log(np.maximum(baseline, _F64_EPS))
         else:
             indices = self.indices[valid]
             # Fancy indexing owns C-order storage, just like signals[valid] in fit_wlls.
             logs = self.logs[valid]
-            logs[:, 0] = np.log(np.maximum(baseline[valid], np.finfo(float).eps))
+            logs[:, 0] = np.log(np.maximum(baseline[valid], _F64_EPS))
         return _fit_logged_signals(logs, indices, self.count, *self.prepared, self.solver)
 
     def fit_fast(self, b0, *, row_mask=None):
@@ -381,11 +391,11 @@ class _SyntheticB0Fitter:
         if valid.all():
             act_indices = self.indices
             logs = self._work_logs
-            logs[:, 0] = np.log(np.maximum(baseline, np.finfo(float).eps))
+            logs[:, 0] = np.log(np.maximum(baseline, _F64_EPS))
         else:
             act_indices = self.indices[valid]
             logs = self.logs[valid]
-            logs[:, 0] = np.log(np.maximum(baseline[valid], np.finfo(float).eps))
+            logs[:, 0] = np.log(np.maximum(baseline[valid], _F64_EPS))
         n = len(logs)
         output = np.full((self.count, 22), np.nan)
         initial = _ols_initial(scaled, logs)
@@ -846,17 +856,17 @@ class _CudaSyntheticB0Fitter:
             act_indices = self.indices
             logs_t = self.logs_base_t.clone()
             logs_cpu = self.cpu_fitter._work_logs
-            logs_cpu[:, 0] = np.log(np.maximum(baseline, np.finfo(float).eps))
+            logs_cpu[:, 0] = np.log(np.maximum(baseline, _F64_EPS))
             b0_vals = baseline
         else:
             act_indices = self.indices[valid]
             val_t = torch.as_tensor(np.flatnonzero(valid), dtype=torch.long, device=self.dev)
             logs_t = self.logs_base_t[val_t].clone()
             logs_cpu = self.cpu_fitter.logs[valid]
-            logs_cpu[:, 0] = np.log(np.maximum(baseline[valid], np.finfo(float).eps))
+            logs_cpu[:, 0] = np.log(np.maximum(baseline[valid], _F64_EPS))
             b0_vals = baseline[valid]
 
-        eps = float(np.finfo(float).eps)
+        eps = _F64_EPS
         logs_t[:, 0] = torch.log(torch.clamp(torch.as_tensor(np.ascontiguousarray(b0_vals), dtype=torch.float64, device=self.dev), min=eps))
         scaled_t = self.ops["scaled"]
         pinv_t = self.ops["pinv_scaled"]
@@ -999,7 +1009,7 @@ class _CudaSyntheticB0Fitter:
                     else:
                         u_indices = self.indices[sub_ids_np]
                         u_logs = self.cpu_fitter.logs[sub_ids_np].copy()
-                        log_grid_np = np.log(np.maximum(self.grid_np, np.finfo(float).eps))
+                        log_grid_np = np.log(np.maximum(self.grid_np, _F64_EPS))
                         for step, l_val in enumerate(log_grid_np):
                             u_logs[:, 0] = l_val
                             betas_u = _fit_logged_signals(u_logs, np.arange(n_ref), n_ref, self.scale_np, self.scaled_c, self.solver)
@@ -1011,7 +1021,7 @@ class _CudaSyntheticB0Fitter:
             u_ids = np.flatnonzero(~safe_np)
             u_indices = self.indices[u_ids]
             u_logs = self.cpu_fitter.logs[u_ids].copy()
-            log_grid_np = np.log(np.maximum(self.grid_np, np.finfo(float).eps))
+            log_grid_np = np.log(np.maximum(self.grid_np, _F64_EPS))
             for step, l_val in enumerate(log_grid_np):
                 u_logs[:, 0] = l_val
                 betas_u = _fit_logged_signals(u_logs, u_indices, self.count, self.scale_np, self.scaled_c, self.solver)

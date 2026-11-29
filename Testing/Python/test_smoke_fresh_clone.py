@@ -14,8 +14,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@unittest.skipUnless(all(shutil.which(tool) for tool in ("bash", "git", "make", "python3")),
-                     "Fresh-clone harness needs bash, Git, Make and python3")
+# Windows is skipped: a bare "bash" there is the WSL launcher (System32), and the harness is a macOS/Linux
+# developer tool, like the other executed POSIX fixtures (test_cli_templates, test_skill_shell_templates).
+@unittest.skipUnless(os.name != "nt" and all(shutil.which(tool) for tool in ("bash", "git", "make", "python3")),
+                     "Fresh-clone harness needs POSIX bash, Git, Make and python3")
 class FreshCloneSmokeTest(unittest.TestCase):
     def run_fixture(self, directory: Path, *, fail: bool):
         source = directory / "source-with-arbitrary-name"

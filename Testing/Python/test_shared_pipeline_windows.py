@@ -92,7 +92,8 @@ class SharedPipelineWindowsCompatibilityTest(unittest.TestCase):
 
     def test_cli_library_variable_matches_platform(self):
         with tempfile.TemporaryDirectory() as tmp:
-            executable = Path(tmp) / "cli-modules/CLI"
+            # The product resolves the CLI path; a Windows temp folder is an 8.3 alias (RUNNER~1).
+            executable = Path(tmp).resolve() / "cli-modules/CLI"
             executable.parent.mkdir()
             for platform, variable in (("win32", "PATH"), ("darwin", "DYLD_LIBRARY_PATH"), ("linux", "LD_LIBRARY_PATH")):
                 with self.subTest(platform=platform), patch.object(sys, "platform", platform):

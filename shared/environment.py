@@ -2496,7 +2496,7 @@ def _runtime_compatibility_statuses(
             if is_macos_arm64_host() and resolve_macos_arm64_python() is None:
                 abi_hint = (
                     "Click 'Check for updates' to install the macOS Apple Silicon arm64 Python runtime "
-                    "for Slicer 5.12+, or reinstall the SlicerDSpace package."
+                    "for Slicer 5.12+. Reinstall the SlicerDSpace package if the runtime is still missing."
                 )
             rows.append(DependencyStatus(
                 key="torch_numpy_abi", kind="setting", label="PyTorch and NumPy compatibility",

@@ -331,6 +331,23 @@ def _argmax_prediction_probability(prediction_probability: torch.Tensor, *, chun
     return out
 
 
+def _compute_foreground_roi_box(orig_vol: np.ndarray, *, pad: int = 4):
+    """Return padded 3D bounding box (x0, x1, y0, y1, z0, z1) of non-background (vol != -4) voxels, or None if full volume."""
+    if not isinstance(orig_vol, np.ndarray) or orig_vol.ndim != 3:
+        return None
+    fg_coords = np.argwhere(orig_vol != -4)
+    if fg_coords.size == 0:
+        return None
+    pad_vox = max(0, int(pad))
+    lo = np.maximum(fg_coords.min(axis=0) - pad_vox, 0)
+    hi = np.minimum(fg_coords.max(axis=0) + pad_vox + 1, np.asarray(orig_vol.shape))
+    x0, y0, z0 = int(lo[0]), int(lo[1]), int(lo[2])
+    x1, y1, z1 = int(hi[0]), int(hi[1]), int(hi[2])
+    if (x1 - x0) * (y1 - y0) * (z1 - z0) >= int(orig_vol.size):
+        return None
+    return (x0, x1, y0, y1, z0, z1)
+
+
 def run_network(
     img_filename,
     orig_data,
@@ -343,6 +360,8 @@ def run_network(
     *,
     overwrite: bool = False,
     argmax_out=None,
+    roi_box=None,
+    is_memmap: bool = False,
 ):
 
     # Set up DataLoader
@@ -415,6 +434,55 @@ def run_network(
         uniform_slice_cache = {}
         start_index = 0
         cached_constant_temps = {}
+        if roi_box is not None:
+            x0, x1, y0, y1, z0, z1 = roi_box
+        else:
+            vol_shape = orig_data[0].shape if orig_data else (256, 256, 256)
+            x0, x1 = 0, int(vol_shape[0])
+            y0, y1 = 0, int(vol_shape[1])
+            z0, z1 = 0, int(vol_shape[2])
+        if plane == "Axial":
+            ax_lo, ax_hi = y0, y1
+        elif plane == "Coronal":
+            ax_lo, ax_hi = z0, z1
+        else:
+            ax_lo, ax_hi = x0, x1
+
+        # When accumulating Axial/Coronal into a disk-backed memmap, stage batches
+        # in RAM (~192 MiB) and flush in sequential X-slabs to avoid catastrophic
+        # random 16 KiB page-fault thrashing across the memmap file.
+        stage_memmap = bool(is_memmap and plane in ("Axial", "Coronal"))
+        staged_chunks = []
+        staged_start = None
+        staged_count = 0
+        if stage_memmap:
+            rx = max(1, x1 - x0)
+            r_other = max(1, (z1 - z0) if plane == "Axial" else (y1 - y0))
+            n_cls = int(prediction_probability.shape[-1])
+            bytes_per_slice = rx * r_other * n_cls * 4
+            max_stage_slices = max(1, min(64, (192 * 1024 * 1024) // max(1, bytes_per_slice)))
+        else:
+            max_stage_slices = 0
+
+        def _flush_staged_memmap():
+            nonlocal staged_start, staged_count
+            if not staged_chunks or staged_start is None:
+                return
+            cat_dim = 1 if plane == "Axial" else 2
+            slab = torch.cat(staged_chunks, dim=cat_dim) if len(staged_chunks) > 1 else staged_chunks[0]
+            s_end = staged_start + int(slab.shape[cat_dim])
+            nx_slab = int(slab.shape[0])
+            for cx0 in range(0, nx_slab, 16):
+                cx1 = min(nx_slab, cx0 + 16)
+                if plane == "Axial":
+                    dst_chunk = prediction_probability[0, cx0:cx1, staged_start:s_end, :, :]
+                else:
+                    dst_chunk = prediction_probability[0, cx0:cx1, :, staged_start:s_end, :]
+                _accumulate_prob_slice(dst_chunk, slab[cx0:cx1], overwrite=overwrite)
+            staged_chunks.clear()
+            staged_start = None
+            staged_count = 0
+
         for batch_idx, sample_batch in enumerate(test_data_loader):
             if batch_idx == 0 or (batch_idx + 1) % progress_interval == 0 or (batch_idx + 1) == batch_count:
                 logger.info(
@@ -426,6 +494,15 @@ def run_network(
                 )
 
             images_batch = sample_batch["image"]
+            raw_bsz = int(images_batch.shape[0])
+            ov_lo = max(start_index, ax_lo)
+            ov_hi = min(start_index + raw_bsz, ax_hi)
+            if ov_lo >= ov_hi:
+                start_index += raw_bsz
+                continue
+            if ov_lo > start_index or ov_hi < start_index + raw_bsz:
+                images_batch = images_batch[ov_lo - start_index : ov_hi - start_index]
+            eff_start = ov_lo
             bsz = int(images_batch.shape[0])
             slice_keys = [_uniform_slice_key(images_batch[s_i]) for s_i in range(bsz)]
             if all(k is not None and k in uniform_slice_cache for k in slice_keys):
@@ -478,33 +555,66 @@ def run_network(
             # 256^3 volume wastes more than 25 GB on CPU-only Windows hosts
             # without changing the generated label map.
             for t_idx, temp in enumerate(temp_list[:1]):
-                start_index_tmp = start_index
                 if plane == "Axial":
                     temp = temp.permute(3, 0, 2, 1)
-                    dst = prediction_probability[t_idx, :, start_index_tmp:start_index_tmp + temp.shape[1], :, :]
-                    _accumulate_prob_slice(dst, torch.mul(temp.cpu(), 0.4), overwrite=overwrite)
-                    start_index_tmp += temp.shape[1]
+                    if roi_box is not None:
+                        temp = temp[x0:x1, :, z0:z1, :]
+                    ly0 = eff_start - y0
+                    ly1 = ly0 + int(temp.shape[1])
+                    contrib = torch.mul(temp.cpu(), 0.4)
+                    if stage_memmap and t_idx == 0:
+                        if staged_start is None:
+                            staged_start = ly0
+                        staged_chunks.append(contrib)
+                        staged_count += int(contrib.shape[1])
+                        if staged_count >= max_stage_slices:
+                            _flush_staged_memmap()
+                    else:
+                        dst = prediction_probability[t_idx, :, ly0:ly1, :, :]
+                        _accumulate_prob_slice(dst, contrib, overwrite=overwrite)
 
                 elif plane == "Coronal":
                     temp = temp.permute(2, 3, 0, 1)
-                    dst = prediction_probability[t_idx, :, :, start_index_tmp:start_index_tmp + temp.shape[2], :]
-                    _accumulate_prob_slice(dst, torch.mul(temp.cpu(), 0.4), overwrite=overwrite)
-                    start_index_tmp += temp.shape[2]
+                    if roi_box is not None:
+                        temp = temp[x0:x1, y0:y1, :, :]
+                    lz0 = eff_start - z0
+                    lz1 = lz0 + int(temp.shape[2])
+                    contrib = torch.mul(temp.cpu(), 0.4)
+                    if stage_memmap and t_idx == 0:
+                        if staged_start is None:
+                            staged_start = lz0
+                        staged_chunks.append(contrib)
+                        staged_count += int(contrib.shape[2])
+                        if staged_count >= max_stage_slices:
+                            _flush_staged_memmap()
+                    else:
+                        dst = prediction_probability[t_idx, :, :, lz0:lz1, :]
+                        _accumulate_prob_slice(dst, contrib, overwrite=overwrite)
 
                 else:
                     temp = map_prediction_sagittal2full(temp).permute(0, 3, 2, 1)
-                    s0, s1 = start_index_tmp, start_index_tmp + temp.shape[0]
-                    dst = prediction_probability[t_idx, s0:s1, :, :, :]
+                    if roi_box is not None:
+                        temp = temp[:, y0:y1, z0:z1, :]
+                    lx0 = eff_start - x0
+                    lx1 = lx0 + int(temp.shape[0])
+                    gx0 = eff_start
+                    gx1 = eff_start + int(temp.shape[0])
+                    dst = prediction_probability[t_idx, lx0:lx1, :, :, :]
                     contrib = torch.mul(temp.cpu(), 0.2)
                     if argmax_out is not None and t_idx == 0:
                         combined = contrib.float() if overwrite else (dst.float() + contrib.float())
                         _, slice_idx = torch.max(combined, 3)
-                        argmax_out[s0:s1] = slice_idx.numpy()
+                        if roi_box is not None:
+                            argmax_out[gx0:gx1, y0:y1, z0:z1] = slice_idx.numpy()
+                        else:
+                            argmax_out[gx0:gx1] = slice_idx.numpy()
                     else:
                         _accumulate_prob_slice(dst, contrib, overwrite=overwrite)
-                    start_index_tmp = s1
 
-            start_index = start_index_tmp
+            start_index += raw_bsz
+
+        if stage_memmap:
+            _flush_staged_memmap()
 
         logger.info("  -%s inference finished in %0.1f seconds", plane, time.time() - plane_start)
 
@@ -595,23 +705,42 @@ def fastsurfercnn(img_filename, save_as, logger, args):
     }
     logger.info("Cuda available: {}, # Available GPUS: {}, Cuda user disabled (--no_cuda flag): {}, --> Using device: {} (batch_size={})".format(torch.cuda.is_available(), torch.cuda.device_count(),  args.no_cuda, device, effective_batch_size))
 
-    # Set up host probability buffer in full float32 precision, automatically switching to
-    # disk-backed float32 memmap when available host RAM is tight (< 8 GiB or > 60% of avail RAM).
-    save_parent = os.path.dirname(os.path.abspath(save_as)) if save_as else None
-    prob_buffer = _allocate_prediction_probability(
-        (1, 256, 256, 256, args.num_classes_ax_cor),
-        temp_root=save_parent,
-        logger=logger,
-    )
-    pred_prob = prob_buffer.tensor
-    pred_labels = np.empty((256, 256, 256), dtype=np.int16)
-
     orig_data = []
     for idx in range(len(img_filename)):
         header_info, affine_info, orig_data_ = load_and_conform_image(img_filename[idx], interpol=1, logger=logger)
         orig_data.append(orig_data_)
         logger.info("Reading volume {}".format(img_filename[idx]))
         del orig_data_
+
+    # Restrict multi-view probability accumulation to the padded brain ROI
+    # (padding=4 >= median_filter radius 1; all voxels where orig_data[0] == -4
+    # are masked to 0 during postprocessing).  This shrinks the exact FP32
+    # buffer from 5.125 GiB to ~1.2 GiB so 16 GiB Macs/PCs stay in fast RAM.
+    roi_box = _compute_foreground_roi_box(orig_data[0], pad=4) if orig_data else None
+    if roi_box is not None:
+        rx, ry, rz = roi_box[1] - roi_box[0], roi_box[3] - roi_box[2], roi_box[5] - roi_box[4]
+        prob_shape = (1, rx, ry, rz, args.num_classes_ax_cor)
+        logger.info(
+            "  -Cropped FP32 probability buffer to foreground ROI %dx%dx%d (%.1f%% of 256^3 volume)",
+            rx,
+            ry,
+            rz,
+            100.0 * (rx * ry * rz) / float(256 * 256 * 256),
+        )
+    else:
+        prob_shape = (1, 256, 256, 256, args.num_classes_ax_cor)
+
+    # Set up host probability buffer in full float32 precision, automatically switching to
+    # disk-backed float32 memmap when available host RAM is tight (< 8 GiB or > 60% of avail RAM).
+    save_parent = os.path.dirname(os.path.abspath(save_as)) if save_as else None
+    prob_buffer = _allocate_prediction_probability(
+        prob_shape,
+        temp_root=save_parent,
+        logger=logger,
+    )
+    pred_prob = prob_buffer.tensor
+    is_memmap = prob_buffer.mode == "memmap_fp32"
+    pred_labels = np.zeros((256, 256, 256), dtype=np.int16)
 
     model = None
     try:
@@ -634,6 +763,8 @@ def fastsurfercnn(img_filename, save_as, logger, args):
             model,
             logger,
             overwrite=True,
+            roi_box=roi_box,
+            is_memmap=is_memmap,
         )
         logger.info("Axial View Tested in {:0.4f} seconds".format(time.time() - start))
         del model
@@ -649,7 +780,18 @@ def fastsurfercnn(img_filename, save_as, logger, args):
         if model_parallel:
             model = nn.DataParallel(model)
         start = time.time()
-        pred_prob = run_network(img_filename, orig_data, pred_prob, "Coronal", args.network_coronal_path, params_model, model, logger)
+        pred_prob = run_network(
+            img_filename,
+            orig_data,
+            pred_prob,
+            "Coronal",
+            args.network_coronal_path,
+            params_model,
+            model,
+            logger,
+            roi_box=roi_box,
+            is_memmap=is_memmap,
+        )
         logger.info("Coronal View Tested in {:0.4f} seconds".format(time.time() - start))
         del model
         model = None
@@ -674,6 +816,8 @@ def fastsurfercnn(img_filename, save_as, logger, args):
             model,
             logger,
             argmax_out=pred_labels,
+            roi_box=roi_box,
+            is_memmap=is_memmap,
         )
         logger.info("Sagittal View Tested in {:0.4f} seconds".format(time.time() - start))
         background_mask = orig_data[0] == -4

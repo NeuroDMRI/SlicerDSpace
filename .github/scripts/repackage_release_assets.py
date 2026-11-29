@@ -7,6 +7,7 @@ import argparse
 import ast
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -1026,6 +1027,21 @@ def cmd_repack_os_base(args: argparse.Namespace) -> int:
                                 new_tf.addfile(pinfo, src_fh)
                 if not saw_py_meta:
                     raise RuntimeError(f"macOS Python runtime archive missing python-runtime.json: {macos_python_rt_archive}")
+                py_arc_digest = hashlib.sha256()
+                with macos_python_rt_archive.open("rb") as arc_fh:
+                    for chunk in iter(lambda: arc_fh.read(1024 * 1024), b""):
+                        py_arc_digest.update(chunk)
+                stamp_bytes = (py_arc_digest.hexdigest() + "\n").encode("utf-8")
+                stamp_info = tarfile.TarInfo(name=f"{py_rt_prefix}/.slicerdspace_archive_sha256")
+                stamp_info.type = tarfile.REGTYPE
+                stamp_info.size = len(stamp_bytes)
+                stamp_info.mode = 0o644
+                stamp_info.mtime = DETERMINISTIC_MTIME
+                stamp_info.uid = 0
+                stamp_info.gid = 0
+                stamp_info.uname = "root"
+                stamp_info.gname = "root"
+                new_tf.addfile(stamp_info, io.BytesIO(stamp_bytes))
                 print(f"[repack] Embedded {py_rt_prefix} from {macos_python_rt_archive.name}", flush=True)
 
             if fresh_wma_source_dir is not None:

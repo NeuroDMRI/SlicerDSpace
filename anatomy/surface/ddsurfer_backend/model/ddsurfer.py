@@ -200,6 +200,29 @@ class VelocityFieldNet(nn.Module):
             return checkpoint(function, *inputs, use_reentrant=False, preserve_rng_state=True)
         return function(*inputs)
 
+    def _maxpool3d(self, features: torch.Tensor) -> torch.Tensor:
+        # Native Metal reshape+amax avoids aten::max_pool3d_with_indices CPU fallback syncs on MPS.
+        if (
+            features.device.type == "mps"
+            and features.ndim == 5
+            and features.shape[2] % 2 == 0
+            and features.shape[3] % 2 == 0
+            and features.shape[4] % 2 == 0
+        ):
+            n, c, d, h, w = features.shape
+            return features.reshape(n, c, d // 2, 2, h // 2, 2, w // 2, 2).amax(dim=(3, 5, 7))
+        return self.Maxpool(features)
+
+    @staticmethod
+    def _flush_mps_cache(tensor: torch.Tensor) -> None:
+        if tensor.device.type == "mps" and not torch.is_grad_enabled():
+            mps = getattr(torch, "mps", None)
+            if mps is not None:
+                if hasattr(mps, "synchronize"):
+                    mps.synchronize()
+                if hasattr(mps, "empty_cache"):
+                    mps.empty_cache()
+
     def forward(self, x: torch.Tensor, return_context: bool = False):
         if x.ndim != 5 or x.shape[0] != 1 or x.shape[1] != self.input_channel:
             raise ValueError("VF backbone requires [1,C_in,X,Y,Z]")
@@ -209,69 +232,115 @@ class VelocityFieldNet(nn.Module):
         stream_b = x[:, 1:]
 
         x1_a = self._run(self.encoder1_A, self._run(self.stem_A, stream_a))
+        self._flush_mps_cache(x)
         x1_b = self._run(self.encoder1_B, self._run(self.stem_B, stream_b))
+        self._flush_mps_cache(x)
         x1_a, x1_b = self._fuse_encoder(1, x1_a, x1_b)
-        x2_a = self._run(self.encoder2_A, self.Maxpool(x1_a))
-        x2_b = self._run(self.encoder2_B, self.Maxpool(x1_b))
+        self._flush_mps_cache(x)
+        x2_a = self._run(self.encoder2_A, self._maxpool3d(x1_a))
+        x2_b = self._run(self.encoder2_B, self._maxpool3d(x1_b))
         x2_a, x2_b = self._fuse_encoder(2, x2_a, x2_b)
-        x3_a = self._run(self.encoder3_A, self.Maxpool(x2_a))
-        x3_b = self._run(self.encoder3_B, self.Maxpool(x2_b))
+        self._flush_mps_cache(x)
+        x3_a = self._run(self.encoder3_A, self._maxpool3d(x2_a))
+        x3_b = self._run(self.encoder3_B, self._maxpool3d(x2_b))
         x3_a, x3_b = self._fuse_encoder(3, x3_a, x3_b)
-        x4_a = self._run(self.encoder4_A, self.Maxpool(x3_a))
-        x4_b = self._run(self.encoder4_B, self.Maxpool(x3_b))
+        x4_a = self._run(self.encoder4_A, self._maxpool3d(x3_a))
+        x4_b = self._run(self.encoder4_B, self._maxpool3d(x3_b))
         x4_a, x4_b = self._fuse_encoder(4, x4_a, x4_b)
-        x5_a = self._run(self.encoder5_A, self.Maxpool(x4_a))
-        x5_b = self._run(self.encoder5_B, self.Maxpool(x4_b))
+        x5_a = self._run(self.encoder5_A, self._maxpool3d(x4_a))
+        x5_b = self._run(self.encoder5_B, self._maxpool3d(x4_b))
 
         bottleneck = self._run(self.lka_attention, self._run(self.fusion5, x5_a, x5_b))
+        del x5_a, x5_b
+        pooled_context = F.adaptive_avg_pool3d(bottleneck, 1).flatten(1) if return_context else None
         d5_a_in, d5_b_in = torch.split(bottleneck, [self.dims_A[4], self.dims_B[4]], dim=1)
+        del bottleneck
 
         d5_a = self._run(self.Up5_A, d5_a_in)
         d5_b = self._run(self.Up5_B, d5_b_in)
+        del d5_a_in, d5_b_in
         x4_a_att = self._run(self.Att5_A, d5_a, x4_a)
+        del x4_a
         x4_b_att = self._run(self.Att5_B, d5_b, x4_b)
+        del x4_b
         d4_a = self._run(self.Up_conv5_A, torch.cat([x4_a_att, d5_a], dim=1))
+        del x4_a_att, d5_a
         d4_b = self._run(self.Up_conv5_B, torch.cat([x4_b_att, d5_b], dim=1))
+        del x4_b_att, d5_b
         d4_fused = self._run(self.decoder_fusion4, d4_a, d4_b)
+        del d4_a, d4_b
         d4_a_out, d4_b_out = torch.split(d4_fused, [self.dims_A[3], self.dims_B[3]], dim=1)
+        del d4_fused
 
         d4_a_up = self._run(self.Up4_A, d4_a_out)
         d4_b_up = self._run(self.Up4_B, d4_b_out)
+        del d4_a_out, d4_b_out
         x3_a_att = self._run(self.Att4_A, d4_a_up, x3_a)
+        del x3_a
         x3_b_att = self._run(self.Att4_B, d4_b_up, x3_b)
+        del x3_b
         d3_a = self._run(self.Up_conv4_A, torch.cat([x3_a_att, d4_a_up], dim=1))
+        del x3_a_att, d4_a_up
         d3_b = self._run(self.Up_conv4_B, torch.cat([x3_b_att, d4_b_up], dim=1))
+        del x3_b_att, d4_b_up
         d3_fused = self._run(self.decoder_fusion3, d3_a, d3_b)
+        del d3_a, d3_b
         vf1_small = self._run(self.flow1, d3_fused)
 
         d3_a_out, d3_b_out = torch.split(d3_fused, [self.dims_A[2], self.dims_B[2]], dim=1)
+        del d3_fused
         d3_a_up = self._run(self.Up3_A, d3_a_out)
         d3_b_up = self._run(self.Up3_B, d3_b_out)
+        del d3_a_out, d3_b_out
         x2_a_att = self._run(self.Att3_A, d3_a_up, x2_a)
+        del x2_a
         x2_b_att = self._run(self.Att3_B, d3_b_up, x2_b)
+        del x2_b
         d2_a = self._run(self.Up_conv3_A, torch.cat([x2_a_att, d3_a_up], dim=1))
+        del x2_a_att, d3_a_up
         d2_b = self._run(self.Up_conv3_B, torch.cat([x2_b_att, d3_b_up], dim=1))
+        del x2_b_att, d3_b_up
         d2_fused = self._run(self.decoder_fusion2, d2_a, d2_b)
+        del d2_a, d2_b
 
         vf1_medium = self.up(vf1_small)
+        del vf1_small
         vf2_medium = vf1_medium + self._run(self.flow2, torch.cat([d2_fused, vf1_medium], dim=1))
+        self._flush_mps_cache(x)
 
+        # Decode full-resolution streams A then B sequentially so their peak
+        # 3D working buffers do not overlap in Apple Silicon unified memory.
         d2_a_out, d2_b_out = torch.split(d2_fused, [self.dims_A[1], self.dims_B[1]], dim=1)
+        del d2_fused
         d2_a_up = self._run(self.Up2_A, d2_a_out)
-        d2_b_up = self._run(self.Up2_B, d2_b_out)
+        del d2_a_out
         x1_a_att = self._run(self.Att2_A, d2_a_up, x1_a)
-        x1_b_att = self._run(self.Att2_B, d2_b_up, x1_b)
+        del x1_a
         d1_a = self._run(self.Up_conv2_A, torch.cat([x1_a_att, d2_a_up], dim=1))
+        del x1_a_att, d2_a_up
+        self._flush_mps_cache(x)
+
+        d2_b_up = self._run(self.Up2_B, d2_b_out)
+        del d2_b_out
+        x1_b_att = self._run(self.Att2_B, d2_b_up, x1_b)
+        del x1_b
         d1_b = self._run(self.Up_conv2_B, torch.cat([x1_b_att, d2_b_up], dim=1))
+        del x1_b_att, d2_b_up
         d1_fused = torch.cat([d1_a, d1_b], dim=1)
+        del d1_a, d1_b
+        self._flush_mps_cache(x)
 
         vf2_full = self.up(vf2_medium)
+        del vf2_medium
         vf3_full = vf2_full + self._run(self.flow3, torch.cat([d1_fused, vf2_full], dim=1))
+        del d1_fused
         vf1_full = self.up(vf1_medium)
+        del vf1_medium
 
         vf1 = vf1_full.reshape(self.M, 3, *vf1_full.shape[2:])
         vf2 = vf2_full.reshape(self.M, 3, *vf2_full.shape[2:])
         vf3 = vf3_full.reshape(self.M, 3, *vf3_full.shape[2:])
+        del vf1_full, vf2_full, vf3_full
 
         if self.R == 3:
             fields = torch.cat([vf1, vf2, vf3], dim=0)
@@ -279,8 +348,10 @@ class VelocityFieldNet(nn.Module):
             fields = torch.cat([vf2, vf3], dim=0)
         else:
             fields = vf3
+        del vf1, vf2, vf3
+        self._flush_mps_cache(x)
         if return_context:
-            return fields, F.adaptive_avg_pool3d(bottleneck, 1).flatten(1)
+            return fields, pooled_context
         return fields
 
 # ------------------------- Temporal Attention -------------------------

@@ -159,8 +159,8 @@ def main() -> int:
         raise RuntimeError(f"resolve_macos_arm64_python failed after incremental install: {arm64_py}")
     if not is_macos_arm64_python(arm64_py):
         raise RuntimeError(f"is_macos_arm64_python returned False for {arm64_py}")
-    if auto_mps_allowed(arm64_py):
-        raise RuntimeError("Expected auto_mps_allowed(arm64_py) to be False by default")
+    if not auto_mps_allowed(arm64_py):
+        raise RuntimeError("Expected auto_mps_allowed(arm64_py) to be True by default")
     _say(f"Step 1 PASSED: installed & resolved native arm64 Python at {arm64_py}")
     report["steps"]["incremental_update"] = {"status": "pass", "arm64_python": str(arm64_py)}
 
@@ -252,9 +252,11 @@ def main() -> int:
             "resample = resolve_cli_executable('ResampleScalarVectorDWIVolume'); "
             "pyslicer = resolve_pythonslicer_executable(); "
             "auto_dev = resolve_auto_torch_device('auto'); "
+            "mps_mod = getattr(getattr(torch, 'backends', None), 'mps', None); "
+            "mps_avail = bool(mps_mod and mps_mod.is_available()); "
             "print(json.dumps({'machine': platform.machine(), 'numpy': np.__version__, "
-            "'torch': torch.__version__, 'auto_device': auto_dev, 'brainsfit': brainsfit, "
-            "'resample': resample, 'pythonslicer': pyslicer}))"
+            "'torch': torch.__version__, 'auto_device': auto_dev, 'mps_available': mps_avail, "
+            "'brainsfit': brainsfit, 'resample': resample, 'pythonslicer': pyslicer}))"
         )
         prog, launch_args, used_arm64 = resolve_macos_arm64_worker_launch(
             str(slicer_exe),
@@ -273,8 +275,9 @@ def main() -> int:
         if probe_proc.returncode != 0:
             raise RuntimeError(f"Worker probe failed (rc={probe_proc.returncode}):\n{probe_proc.stdout}\n{probe_proc.stderr}")
         probe_out = json.loads(probe_proc.stdout.strip().splitlines()[-1])
-        if probe_out["auto_device"] != "cpu":
-            raise RuntimeError(f"Expected auto_device='cpu' by default on macOS, got {probe_out}")
+        expected_dev = "mps" if probe_out.get("mps_available") else "cpu"
+        if probe_out["auto_device"] != expected_dev:
+            raise RuntimeError(f"Expected auto_device={expected_dev!r} on macOS, got {probe_out}")
         _say(f"Step 3a PASSED (worker probe): {probe_out}")
 
         # 3b. Run real run_subject_pipeline_cli.py (DTI via PythonSlicer teem_dti callback!)

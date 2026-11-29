@@ -4549,11 +4549,17 @@ class SharedWidgetMixin:
         from shared.macos_python_runtime import macos_arm64_worker_environment, resolve_macos_arm64_worker_launch
 
         orig_launcher = program
-        program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
-            program,
-            args,
-            module_root=Path(__file__).resolve().parents[1],
+        explicit_user_python = bool(
+            (external_paths or {}).get("python_executable")
+            or str((external_paths or {}).get("python_environment") or "").strip()
         )
+        used_macos_arm64 = False
+        if not explicit_user_python:
+            program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                program,
+                args,
+                module_root=Path(__file__).resolve().parents[1],
+            )
         process = qt.QProcess(self.parent)
         process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
         process.setProcessChannelMode(qt.QProcess.MergedChannels)
@@ -4649,11 +4655,17 @@ class SharedWidgetMixin:
         from shared.macos_python_runtime import macos_arm64_worker_environment, resolve_macos_arm64_worker_launch
 
         orig_launcher = program
-        program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
-            program,
-            args,
-            module_root=Path(__file__).resolve().parents[1],
+        explicit_user_python = bool(
+            (external_paths or {}).get("python_executable")
+            or str((external_paths or {}).get("python_environment") or "").strip()
         )
+        used_macos_arm64 = False
+        if not explicit_user_python:
+            program, args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                program,
+                args,
+                module_root=Path(__file__).resolve().parents[1],
+            )
         process = qt.QProcess(self.parent)
         process.setWorkingDirectory(Path(__file__).resolve().parent.parent.as_posix())
         process.setProcessChannelMode(qt.QProcess.MergedChannels)

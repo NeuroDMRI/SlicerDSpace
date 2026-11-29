@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: "Phase to execute: 'full-release' (3 slimmed OS bases + Setup zips + overlay + website), 'migrate-assets' (populate permanent assets release), 'model-packs' (5 modular model weight packs), 'surface-refine' (precompile 3-OS DDSurfer refine libs), 'os-bases', 'code-overlay', 'standalone-ukf', 'macos-ukf', 'setup-zips', or 'atlases'"
+        description: "Phase to execute: 'full-release' (3 slimmed OS bases + Setup zips + overlay + website), 'migrate-assets' (populate permanent assets release), 'model-packs' (5 modular model weight packs), 'surface-refine' (precompile 3-OS DDSurfer refine libs), 'os-bases', 'code-overlay', 'standalone-ukf', 'macos-ukf', 'macos-python-runtime', 'setup-zips', or 'atlases'"
         required: true
         type: choice
         default: "full-release"
@@ -23,6 +23,7 @@ on:
           - "code-overlay"
           - "standalone-ukf"
           - "macos-ukf"
+          - "macos-python-runtime"
           - "setup-zips"
           - "atlases"
       release_tag:
@@ -51,7 +52,7 @@ env:
 
 jobs:
   ensure-assets-release:
-    if: (github.event_name == 'push' && github.ref_name == 'assets') || (github.event_name == 'workflow_dispatch' && (inputs.phase == 'migrate-assets' || inputs.phase == 'example-hcp-nrrd' || inputs.phase == 'model-packs' || inputs.phase == 'atlases' || inputs.phase == 'standalone-ukf' || inputs.phase == 'macos-ukf'))
+    if: (github.event_name == 'push' && github.ref_name == 'assets') || (github.event_name == 'workflow_dispatch' && (inputs.phase == 'migrate-assets' || inputs.phase == 'example-hcp-nrrd' || inputs.phase == 'model-packs' || inputs.phase == 'atlases' || inputs.phase == 'standalone-ukf' || inputs.phase == 'macos-ukf' || inputs.phase == 'macos-python-runtime'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -261,6 +262,74 @@ jobs:
             --clobber \
             "${{ runner.temp }}/ukf-out/ukf-standalone-darwin-arm64.tar.gz" \
             "${{ runner.temp }}/ukf-out/ukf-standalone-darwin-arm64.tar.gz.sha256"
+
+  build-macos-python-runtime:
+    if: github.event_name == 'workflow_dispatch' && inputs.phase == 'macos-python-runtime'
+    needs: [ensure-assets-release]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build standalone arm64 Python 3.12 runtime, upload to assets & sync runtime_bundles.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/build_macos_arm64_python_runtime.py \
+            --work-dir "${{ runner.temp }}/pyrt-work" \
+            --out-dir "${{ runner.temp }}/pyrt-out"
+          cat "${{ runner.temp }}/pyrt-out/python-runtime-manifest.json"
+          gh release upload assets \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            "${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz" \
+            "${{ runner.temp }}/pyrt-out/python-runtime-darwin-arm64.tar.gz.sha256"
+          git pull --rebase origin main
+          python3 - "${{ runner.temp }}/pyrt-out/python-runtime-manifest.json" "models/runtime_bundles.json" "$GITHUB_REPOSITORY" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          built = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          bundles_path = Path(sys.argv[2])
+          repo = sys.argv[3]
+          data = json.loads(bundles_path.read_text(encoding="utf-8"))
+          rec = {
+              "system": "Darwin",
+              "machine": "arm64",
+              "dir_name": built["dir_name"],
+              "python_version": built["python_version"],
+              "recipe_sha256": built["recipe_sha256"],
+              "asset": built["asset"],
+              "sha256": built["sha256"],
+              "bytes": int(built["bytes"]),
+              "unpacked_bytes": int(built["unpacked_bytes"]),
+              "files": int(built["files"]),
+              "min_macos": str(built["min_macos"]),
+              "published": True,
+              "url": f"https://github.com/{repo}/releases/download/assets/python-runtime-darwin-arm64.tar.gz",
+          }
+          existing = list(data.get("python_runtime") or [])
+          updated = [r for r in existing if not (r.get("system") == "Darwin" and r.get("machine") == "arm64")]
+          updated.append(rec)
+          data["python_runtime"] = updated
+          bundles_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          print("Updated models/runtime_bundles.json:", json.dumps(rec, indent=2))
+          PY
+          if [ -n "$(git status --porcelain models/runtime_bundles.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add models/runtime_bundles.json
+            git commit -m "chore(macos): publish standalone arm64 Python 3.12 runtime manifest"
+            git push origin HEAD:main
+          fi
 
   build-surface-refine:
     if: github.event_name == 'workflow_dispatch' && inputs.phase == 'surface-refine'

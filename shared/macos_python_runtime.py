@@ -37,9 +37,11 @@ RUNTIME_KIND = "macos-arm64-python"
 DISABLE_ENV = "SLICERDSPACE_DISABLE_MACOS_ARM64_PYTHON"
 OVERRIDE_ENV = "SLICERDSPACE_MACOS_ARM64_PYTHON"
 ALLOW_AUTO_MPS_ENV = "SLICERDSPACE_ALLOW_AUTO_MPS"
+DISABLE_AUTO_MPS_ENV = "SLICERDSPACE_DISABLE_AUTO_MPS"
 MANIFEST_OVERRIDE_ENV = "SLICERDSPACE_PYTHON_RUNTIME_MANIFEST_OVERRIDE"
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
+_FALSY = frozenset({"0", "false", "no", "off"})
 _DEQUARANTINED_DIRS: set[Path] = set()
 _MACHO_ARM64_CPUTYPE = 0x0100000C
 
@@ -197,17 +199,21 @@ def auto_mps_allowed(
     *,
     env: Optional[Mapping[str, str]] = None,
 ) -> bool:
-    """Return False when ``auto`` device selection should stay on CPU for the bundled arm64 runtime.
+    """Return True when ``auto`` device selection may use Apple Silicon MPS.
 
-    Explicit ``--device mps`` is never blocked by this check; it only governs
-    automatic device selection so Apple Silicon macOS defaults to native arm64
-    CPU until MPS numerical parity is validated on physical hardware, unless
-    ``SLICERDSPACE_ALLOW_AUTO_MPS=1`` is set.
+    Apple Silicon unified-memory hosts enable MPS automatically for ``auto``
+    device selection (with ``PYTORCH_ENABLE_MPS_FALLBACK=1`` and OOM fallback
+    to CPU). Set ``SLICERDSPACE_DISABLE_AUTO_MPS=1`` (or
+    ``SLICERDSPACE_ALLOW_AUTO_MPS=0``) to keep ``auto`` on CPU while still
+    allowing explicit ``--device mps``.
     """
-    target = python_executable if python_executable is not None else sys.executable
-    if not is_macos_arm64_python(target):
-        return True
-    return _env_truthy(ALLOW_AUTO_MPS_ENV, env)
+    source = env if env is not None else os.environ
+    if _env_truthy(DISABLE_AUTO_MPS_ENV, source):
+        return False
+    raw_allow = str(source.get(ALLOW_AUTO_MPS_ENV, "")).strip().lower()
+    if raw_allow in _FALSY:
+        return False
+    return True
 
 
 def default_user_python_runtime_dir() -> Path:
@@ -264,6 +270,7 @@ def is_valid_python_runtime_dir(
     root: Path | str,
     *,
     require_macho_arm64: Optional[bool] = None,
+    check_min_macos: bool = True,
 ) -> bool:
     """Return True when ``root`` holds a verified ``python-darwin-arm64`` runtime."""
     path = Path(root).expanduser()
@@ -275,6 +282,8 @@ def is_valid_python_runtime_dir(
     if str(meta.get("kind") or "") != RUNTIME_KIND:
         return False
     if _normalize_arch(str(meta.get("arch") or "")) != "arm64":
+        return False
+    if check_min_macos and not min_macos_satisfied(meta.get("min_macos")):
         return False
     py_exe = path / "bin" / "python3"
     if not py_exe.is_file():
@@ -508,6 +517,45 @@ def macos_arm64_worker_environment(
     for key in ("ITK_AUTOLOAD_PATH", "QT_PLUGIN_PATH", "SLICERDSPACE_BUNDLED_SITE_PACKAGES"):
         env.pop(key, None)
     return env
+
+
+def macos_arm64_setup_job_env_overrides(
+    python_executable: Path | str | None = None,
+    *,
+    slicer_home: Optional[Path | str] = None,
+    slicer_executable: Optional[Path | str] = None,
+) -> dict[str, Optional[str]]:
+    """Build a ``SetupJob`` env-override dict (``None`` removes a key) for ``python-darwin-arm64``."""
+    clean = macos_arm64_worker_environment(
+        python_executable=python_executable,
+        slicer_home=slicer_home,
+        slicer_executable=slicer_executable,
+    )
+    overrides: dict[str, Optional[str]] = {
+        key: None
+        for key in (
+            "PYTHONHOME",
+            "PYTHONPATH",
+            "PYTHONEXECUTABLE",
+            "DYLD_LIBRARY_PATH",
+            "DYLD_FALLBACK_LIBRARY_PATH",
+            "ITK_AUTOLOAD_PATH",
+            "QT_PLUGIN_PATH",
+            "SLICERDSPACE_BUNDLED_SITE_PACKAGES",
+        )
+    }
+    for key in (
+        "PATH",
+        "PYTHONNOUSERSITE",
+        "PYTHONUTF8",
+        "PYTHONIOENCODING",
+        "SLICER_HOME",
+        "SLICERDSPACE_SLICER_HOME",
+        "SLICERDSPACE_SLICER_EXECUTABLE",
+    ):
+        if key in clean:
+            overrides[key] = clean[key]
+    return overrides
 
 
 def resolve_macos_arm64_worker_launch(

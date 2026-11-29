@@ -850,14 +850,48 @@ def _launch_roi_tracking(owner: Any) -> None:
             pass
 
     launcher = owner._slicer_launcher_program()
-    program, launch_args = normalize_slicer_python_launch(launcher, args)
+    explicit_user_python = bool(
+        (ext_paths or {}).get("python_executable")
+        or str((ext_paths or {}).get("python_environment") or "").strip()
+    )
+    used_macos_arm64 = False
+    program = launcher
+    launch_args = list(args)
+    if not explicit_user_python:
+        try:
+            from shared.macos_python_runtime import (
+                macos_arm64_worker_environment,
+                resolve_macos_arm64_worker_launch,
+            )
+
+            program, launch_args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                launcher,
+                args,
+                module_root=Path(__file__).resolve().parents[1],
+            )
+        except Exception:
+            used_macos_arm64 = False
+    if not used_macos_arm64:
+        program, launch_args = normalize_slicer_python_launch(launcher, args)
 
     process = qt.QProcess(getattr(owner, "parent", None))
     process.setWorkingDirectory(Path(__file__).resolve().parents[1].as_posix())
     process.setProcessChannelMode(qt.QProcess.MergedChannels)
-    env = qt.QProcessEnvironment.systemEnvironment()
-    for k, v in background_process_env_overrides().items():
-        env.insert(k, v)
+    if used_macos_arm64:
+        env = qt.QProcessEnvironment()
+        slicer_home_val = str(getattr(getattr(slicer, "app", None), "slicerHome", "") or "").strip() or None
+        arm64_env = macos_arm64_worker_environment(
+            background_process_env_overrides(),
+            python_executable=program,
+            slicer_home=slicer_home_val,
+            slicer_executable=launcher if Path(launcher).is_file() else None,
+        )
+        for k, v in arm64_env.items():
+            env.insert(k, v)
+    else:
+        env = qt.QProcessEnvironment.systemEnvironment()
+        for k, v in background_process_env_overrides().items():
+            env.insert(k, v)
     process.setProcessEnvironment(env)
 
     state["process"] = process

@@ -132,7 +132,7 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
                 self.assertEqual(bundled_python.activate_bundled_python(), ())
                 self.assertIsNone(bundled_python.activation_problem())
 
-    def test_auto_mps_policy_conservative_only_for_bundled_arm64_runtime(self) -> None:
+    def test_auto_mps_policy_defaults_enabled_with_env_opt_out(self) -> None:
         from shared.environment import resolve_auto_torch_device
         from shared.macos_python_runtime import auto_mps_allowed
 
@@ -140,11 +140,11 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
             rt_dir = Path(td) / "python-darwin-arm64"
             py3 = _create_fake_python_runtime(rt_dir)
 
-            # Non-arm64-runtime interpreter keeps existing auto -> mps behavior.
-            self.assertTrue(auto_mps_allowed(Path(td) / "other" / "python3"))
-            # Bundled arm64 runtime defaults auto -> cpu unless SLICERDSPACE_ALLOW_AUTO_MPS=1.
-            self.assertFalse(auto_mps_allowed(py3, env={}))
-            self.assertTrue(auto_mps_allowed(py3, env={"SLICERDSPACE_ALLOW_AUTO_MPS": "1"}))
+            # Apple Silicon arm64 runtime defaults auto -> mps (unified memory), with opt-out env flags.
+            self.assertTrue(auto_mps_allowed(Path(td) / "other" / "python3", env={}))
+            self.assertTrue(auto_mps_allowed(py3, env={}))
+            self.assertFalse(auto_mps_allowed(py3, env={"SLICERDSPACE_DISABLE_AUTO_MPS": "1"}))
+            self.assertFalse(auto_mps_allowed(py3, env={"SLICERDSPACE_ALLOW_AUTO_MPS": "0"}))
 
             with patch(
                 "shared.environment._check_cuda_device",
@@ -152,11 +152,13 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
             ):
                 with patch.dict(os.environ, {}, clear=False):
                     os.environ.pop("SLICERDSPACE_ALLOW_AUTO_MPS", None)
-                    self.assertEqual(resolve_auto_torch_device("auto", py3), "cpu")
-                    # Explicit mps is never blocked.
-                    self.assertEqual(resolve_auto_torch_device("mps", py3), "mps")
-                with patch.dict(os.environ, {"SLICERDSPACE_ALLOW_AUTO_MPS": "1"}, clear=False):
+                    os.environ.pop("SLICERDSPACE_DISABLE_AUTO_MPS", None)
                     self.assertEqual(resolve_auto_torch_device("auto", py3), "mps")
+                    self.assertEqual(resolve_auto_torch_device("mps", py3), "mps")
+                with patch.dict(os.environ, {"SLICERDSPACE_DISABLE_AUTO_MPS": "1"}, clear=False):
+                    self.assertEqual(resolve_auto_torch_device("auto", py3), "cpu")
+                    # Explicit mps is never blocked by auto opt-out.
+                    self.assertEqual(resolve_auto_torch_device("mps", py3), "mps")
 
     def test_worker_launch_and_environment_isolation(self) -> None:
         from shared.macos_python_runtime import (
@@ -412,6 +414,188 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
             self.assertEqual(report["status"], "pass", msg=str(report))
             self.assertIn("python-darwin-arm64", report["bundled_runtimes"])
             self.assertEqual(report["unsafe"], [])
+
+    def test_min_macos_gate_rejects_newer_runtime_on_older_macos(self) -> None:
+        from shared.macos_python_runtime import is_valid_python_runtime_dir, resolve_macos_arm64_python
+
+        with tempfile.TemporaryDirectory() as td:
+            ext_root = Path(td) / "SlicerDSpace"
+            mod_root = ext_root / "lib" / "Slicer-5.12" / "qt-scripted-modules"
+            mod_root.mkdir(parents=True)
+            rt_dir = ext_root / "bundled-runtimes" / "python-darwin-arm64"
+            _create_fake_python_runtime(rt_dir)
+            meta_path = rt_dir / "python-runtime.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["min_macos"] = "14.7"
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+            with patch("shared.macos_python_runtime.platform.system", return_value="Darwin"), \
+                 patch("shared.macos_python_runtime._macos_version_tuple", return_value=(14, 6)), \
+                 patch("shared.macos_python_runtime.default_user_python_runtime_dir", return_value=Path(td) / "empty-user"):
+                self.assertFalse(is_valid_python_runtime_dir(rt_dir, require_macho_arm64=False))
+                self.assertIsNone(
+                    resolve_macos_arm64_python(
+                        module_root=mod_root,
+                        system="Darwin",
+                        machine="arm64",
+                        require_macho_arm64=False,
+                    )
+                )
+
+            with patch("shared.macos_python_runtime.platform.system", return_value="Darwin"), \
+                 patch("shared.macos_python_runtime._macos_version_tuple", return_value=(15, 0)), \
+                 patch("shared.macos_python_runtime.default_user_python_runtime_dir", return_value=Path(td) / "empty-user"):
+                self.assertTrue(is_valid_python_runtime_dir(rt_dir, require_macho_arm64=False))
+                resolved = resolve_macos_arm64_python(
+                    module_root=mod_root,
+                    system="Darwin",
+                    machine="arm64",
+                    require_macho_arm64=False,
+                )
+                self.assertIsNotNone(resolved)
+                self.assertEqual(resolved.resolve(), (rt_dir / "bin" / "python3").resolve())
+
+    def test_regions_command_routes_to_arm64_and_respects_explicit_user_python(self) -> None:
+        from types import SimpleNamespace
+        from shared.ui_regions import _command
+
+        with tempfile.TemporaryDirectory() as td:
+            rt_dir = Path(td) / "python-darwin-arm64"
+            py3 = _create_fake_python_runtime(rt_dir)
+            launcher = Path(td) / "Slicer.app" / "Contents" / "MacOS" / "Slicer"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            owner_default = SimpleNamespace(
+                _slicer_launcher_program=lambda: str(launcher),
+                _environment_dependency_path_kwargs=lambda: {},
+            )
+            with patch("shared.macos_python_runtime.resolve_macos_arm64_python", return_value=py3):
+                cmd_list = _command(owner_default, ["--inspect", "/tmp/m.json"])
+            prog, args, env_ov = cmd_list[0]
+            self.assertEqual(Path(prog).resolve(), py3.resolve())
+            self.assertNotIn("--launch", args)
+            self.assertIsNone(env_ov.get("PYTHONHOME"))
+            self.assertIsNone(env_ov.get("DYLD_LIBRARY_PATH"))
+            self.assertEqual(Path(env_ov["SLICERDSPACE_SLICER_EXECUTABLE"]).resolve(), launcher.resolve())
+
+            # Explicit user python_executable keeps Slicer launcher path instead of silently overriding.
+            owner_explicit = SimpleNamespace(
+                _slicer_launcher_program=lambda: str(launcher),
+                _environment_dependency_path_kwargs=lambda: {"python_executable": Path("/custom/python")},
+            )
+            with patch("shared.macos_python_runtime.resolve_macos_arm64_python", return_value=py3):
+                cmd_list2 = _command(owner_explicit, ["--inspect", "/tmp/m.json"])
+            prog2, args2, env_ov2 = cmd_list2[0]
+            self.assertEqual(prog2, str(launcher))
+            self.assertEqual(args2[:2], ["--launch", "PythonSlicer"])
+            self.assertEqual(env_ov2, {})
+
+    def test_background_and_roi_launchers_honor_explicit_user_python_source_contract(self) -> None:
+        mw_src = (REPO_ROOT / "shared" / "module_widget.py").read_text(encoding="utf-8")
+        roi_src = (REPO_ROOT / "shared" / "ui_roi_tracking.py").read_text(encoding="utf-8")
+        repack_src = (REPO_ROOT / ".github" / "scripts" / "repackage_release_assets.py").read_text(encoding="utf-8")
+        self.assertGreaterEqual(mw_src.count("explicit_user_python"), 2)
+        self.assertIn("resolve_macos_arm64_worker_launch", roi_src)
+        self.assertIn("explicit_user_python", roi_src)
+        self.assertIn(".slicerdspace_archive_sha256", repack_src)
+
+    def test_input_import_resolves_dwiconvert_from_slicer_home_in_arm64_worker(self) -> None:
+        from shared import input_import, pipeline
+
+        with tempfile.TemporaryDirectory() as td:
+            rt_dir = Path(td) / "python-darwin-arm64"
+            py3 = _create_fake_python_runtime(rt_dir)
+            slicer_home = Path(td) / "Slicer.app" / "Contents"
+            cli_dir = slicer_home / "lib" / "Slicer-5.12" / "cli-modules"
+            cli_dir.mkdir(parents=True)
+            dwiconvert = cli_dir / "DWIConvert"
+            dwiconvert.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            pipeline._cli_search_dirs.cache_clear()
+            try:
+                with patch("shutil.which", return_value=None), \
+                     patch.object(pipeline, "slicer", None), \
+                     patch.object(pipeline, "SLICER_IMPORT_ERROR", ImportError("no slicer")), \
+                     patch.object(sys, "executable", str(py3)), \
+                     patch.dict(os.environ, {"SLICER_HOME": str(slicer_home)}, clear=False):
+                    found = input_import._resolve_executable(None, "DWIConvert")
+                    self.assertEqual(Path(found).resolve(), dwiconvert.resolve())
+            finally:
+                pipeline._cli_search_dirs.cache_clear()
+
+    def test_ddparcel_roi_box_and_staged_memmap_match_full_fp32_exactly(self) -> None:
+        import numpy as np
+        import torch
+        from anatomy.parcellation import DDSurfer_Pred as dd_pred
+
+        vol = np.full((16, 16, 16), -4.0, dtype=np.float32)
+        vol[5:11, 4:12, 3:13] = 1.5
+        roi = dd_pred._compute_foreground_roi_box(vol, pad=2)
+        self.assertEqual(roi, (3, 13, 2, 14, 1, 15))
+        self.assertIsNone(dd_pred._compute_foreground_roi_box(np.ones((8, 8, 8), dtype=np.float32), pad=2))
+        self.assertIsNone(dd_pred._compute_foreground_roi_box(np.full((8, 8, 8), -4.0, dtype=np.float32), pad=2))
+
+        # Verify ROI-cropped + staged memmap accumulation produces exact FP32 bit parity inside the ROI.
+        x0, x1, y0, y1, z0, z1 = roi
+        rx, ry, rz, nc = x1 - x0, y1 - y0, z1 - z0, 12
+        rng = np.random.default_rng(1234)
+        ax_full = rng.normal(size=(16, 16, 16, nc)).astype(np.float32)
+        cor_full = rng.normal(size=(16, 16, 16, nc)).astype(np.float32)
+        sag_full = rng.normal(size=(16, 16, 16, nc)).astype(np.float32)
+        ref = torch.from_numpy(ax_full[x0:x1, y0:y1, z0:z1]) * 0.4 \
+            + torch.from_numpy(cor_full[x0:x1, y0:y1, z0:z1]) * 0.4 \
+            + torch.from_numpy(sag_full[x0:x1, y0:y1, z0:z1]) * 0.2
+        _, ref_idx = torch.max(ref, 3)
+
+        from shared.hardware_adapt import GIB
+        with tempfile.TemporaryDirectory() as td:
+            buf = dd_pred._allocate_prediction_probability(
+                (1, rx, ry, rz, nc), avail_ram_bytes=4 * GIB, temp_root=td
+            )
+            try:
+                self.assertEqual(buf.mode, "memmap_fp32")
+                prob = buf.tensor
+                # Axial staged X-slab flush
+                ax_roi = torch.from_numpy(ax_full[x0:x1, y0:y1, z0:z1]) * 0.4
+                for cx0 in range(0, rx, 4):
+                    cx1 = min(rx, cx0 + 4)
+                    dd_pred._accumulate_prob_slice(prob[0, cx0:cx1, :, :, :], ax_roi[cx0:cx1], overwrite=True)
+                # Coronal staged X-slab flush
+                cor_roi = torch.from_numpy(cor_full[x0:x1, y0:y1, z0:z1]) * 0.4
+                for cx0 in range(0, rx, 4):
+                    cx1 = min(rx, cx0 + 4)
+                    dd_pred._accumulate_prob_slice(prob[0, cx0:cx1, :, :, :], cor_roi[cx0:cx1], overwrite=False)
+                # Sagittal fused argmax directly into full-size pred_labels
+                pred_labels = np.zeros((16, 16, 16), dtype=np.int16)
+                sag_roi = torch.from_numpy(sag_full[x0:x1, y0:y1, z0:z1]) * 0.2
+                _, got_idx = torch.max(prob[0].float() + sag_roi, 3)
+                pred_labels[x0:x1, y0:y1, z0:z1] = got_idx.numpy()
+                np.testing.assert_array_equal(pred_labels[x0:x1, y0:y1, z0:z1], ref_idx.numpy().astype(np.int16))
+                self.assertEqual(int(pred_labels[:x0].sum()), 0)
+            finally:
+                buf.close()
+
+    def test_ddsurfer_mps_maxpool3d_matches_torch_max_pool3d_bit_exact(self) -> None:
+        import torch
+        backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
+        if backend_dir not in sys.path:
+            sys.path.insert(0, backend_dir)
+        from model.ddsurfer import VelocityFieldNet
+
+        net = VelocityFieldNet(
+            input_channel=5, dims=(8, 16, 24, 32, 48), depths=(1, 1, 1, 1, 1),
+            kernels=(3, 3, 3, 3, 3), inshape=(16, 32, 16),
+        ).eval()
+        x = torch.randn(1, 8, 16, 32, 16)
+        expected = net.Maxpool(x)
+        # Check reshape+amax formula directly on CPU and via _maxpool3d on MPS if available.
+        n, c, d, h, w = x.shape
+        got_formula = x.reshape(n, c, d // 2, 2, h // 2, 2, w // 2, 2).amax(dim=(3, 5, 7))
+        self.assertTrue(torch.equal(got_formula, expected))
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            got_mps = net._maxpool3d(x.to("mps")).cpu()
+            self.assertTrue(torch.equal(got_mps, expected))
 
 
 if __name__ == "__main__":

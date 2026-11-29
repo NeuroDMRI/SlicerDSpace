@@ -132,10 +132,30 @@ def find_dcm2niix() -> str | None:
     return package.as_posix() if package else shutil.which("dcm2niix")
 
 
+def _find_dwiconvert() -> str | None:
+    found = shutil.which("DWIConvert")
+    if found:
+        return found
+    try:
+        from shared.pipeline import resolve_cli_executable
+
+        cli = resolve_cli_executable("DWIConvert")
+        if cli and Path(cli).is_file():
+            return Path(cli).as_posix()
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_executable(explicit: Path | None, name: str) -> str:
     if explicit:
         return explicit.expanduser().as_posix()
-    found = find_dcm2niix() if name == "dcm2niix" else shutil.which(name)
+    if name == "dcm2niix":
+        found = find_dcm2niix()
+    elif name == "DWIConvert":
+        found = _find_dwiconvert()
+    else:
+        found = shutil.which(name)
     if found:
         return found
     return name
@@ -227,10 +247,19 @@ def _write_text_file(content: str, target: Path, *, force: bool) -> None:
 def _run(command: list[str], *, dry_run: bool, cwd: Path | None = None) -> dict[str, Any]:
     if dry_run:
         return {"command": command, "returncode": None, "stdout": "", "stderr": "", "dry_run": True}
+    run_env = None
+    if command and Path(command[0]).stem.lower() == "dwiconvert":
+        try:
+            from shared.pipeline import build_cli_environment
+
+            run_env = build_cli_environment(command[0])
+        except Exception:
+            run_env = None
     try:
         completed = subprocess.run(
             native_arm64_argv(command),  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
             cwd=cwd,
+            env=run_env,
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -548,7 +577,7 @@ def _select_backend(
             return "dwiconvert"
         if dcm2niix_executable is not None or find_dcm2niix():
             return "dcm2niix"
-        if dwiconvert_executable is not None or shutil.which("DWIConvert"):
+        if dwiconvert_executable is not None or _find_dwiconvert():
             return "dwiconvert"
         return "dcm2niix"
     if source_kind == "nrrd":

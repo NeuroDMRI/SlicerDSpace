@@ -356,7 +356,34 @@ def set_checks(owner, checked):
 
 def _command(owner, args):
     script = Path(__file__).resolve().parents[1] / "scripts/analyze_regions.py"
-    return [(owner._slicer_launcher_program(), ["--launch", "PythonSlicer", "-u", str(script), *args], {})]
+    launcher = owner._slicer_launcher_program()
+    raw_args = ["--launch", "PythonSlicer", "-u", str(script), *args]
+    ext_paths = owner._environment_dependency_path_kwargs() if hasattr(owner, "_environment_dependency_path_kwargs") else {}
+    explicit_user_python = bool(
+        (ext_paths or {}).get("python_executable")
+        or str((ext_paths or {}).get("python_environment") or "").strip()
+    )
+    if not explicit_user_python:
+        try:
+            from shared.macos_python_runtime import (
+                macos_arm64_setup_job_env_overrides,
+                resolve_macos_arm64_worker_launch,
+            )
+
+            program, launch_args, used_macos_arm64 = resolve_macos_arm64_worker_launch(
+                launcher,
+                raw_args,
+                module_root=Path(__file__).resolve().parents[1],
+            )
+            if used_macos_arm64:
+                env_overrides = macos_arm64_setup_job_env_overrides(
+                    python_executable=program,
+                    slicer_executable=launcher if Path(launcher).is_file() else None,
+                )
+                return [(program, launch_args, env_overrides)]
+        except Exception:
+            pass
+    return [(launcher, raw_args, {})]
 
 
 def inspect_regions(owner):

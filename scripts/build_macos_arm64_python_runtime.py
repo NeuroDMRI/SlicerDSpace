@@ -377,6 +377,7 @@ def _audit_macho_and_min_macos(runtime_dir: Path) -> dict[str, Any]:
     bad_deps: list[str] = []
     max_minos: tuple[int, int] = (11, 0)
     minos_re = re.compile(r"^\s*(?:minos|version)\s+(\d+)\.(\d+)")
+    load_name_re = re.compile(r"^\s*name\s+(.+?)\s+\(offset\s+\d+\)")
 
     for path in sorted(runtime_root.rglob("*")):
         if not path.is_file() or path.is_symlink():
@@ -388,32 +389,33 @@ def _audit_macho_and_min_macos(runtime_dir: Path) -> dict[str, Any]:
         arches = _macho_arches(path)
         if "arm64" not in arches:
             non_arm64.append(f"{rel} ({sorted(arches)})")
+            continue
         try:
-            otool_l = subprocess.check_output(["otool", "-L", str(path)], text=True, stderr=subprocess.DEVNULL)
-            for line in otool_l.splitlines()[1:]:
-                dep = re.split(r"\s+\(compatibility version", line.strip(), maxsplit=1)[0].strip()
-                if any(dep.startswith(prefix) for prefix in DISALLOWED_DYLIB_PREFIXES):
-                    bad_deps.append(f"{rel} -> {dep}")
-        except Exception:
-            pass
-        try:
-            otool_load = subprocess.check_output(["otool", "-l", str(path)], text=True, stderr=subprocess.DEVNULL)
-            in_build_ver = False
+            otool_load = subprocess.check_output(
+                ["otool", "-arch", "arm64", "-l", str(path)],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            )
+            current_cmd = ""
             for line in otool_load.splitlines():
                 stripped = line.strip()
-                if stripped.startswith("cmd LC_BUILD_VERSION") or stripped.startswith("cmd LC_VERSION_MIN_MACOSX"):
-                    in_build_ver = True
-                    continue
                 if stripped.startswith("cmd "):
-                    in_build_ver = False
+                    current_cmd = stripped.split(None, 1)[1].strip()
                     continue
-                if in_build_ver:
+                if current_cmd in ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB"):
+                    m_dep = load_name_re.match(line)
+                    if m_dep:
+                        dep = m_dep.group(1).strip()
+                        if any(dep.startswith(prefix) for prefix in DISALLOWED_DYLIB_PREFIXES):
+                            bad_deps.append(f"{rel} -> {dep}")
+                        current_cmd = ""
+                elif current_cmd in ("LC_BUILD_VERSION", "LC_VERSION_MIN_MACOSX"):
                     m = minos_re.match(line)
                     if m:
                         ver = (int(m.group(1)), int(m.group(2)))
                         if ver > max_minos:
                             max_minos = ver
-                        in_build_ver = False
+                        current_cmd = ""
         except Exception:
             pass
 

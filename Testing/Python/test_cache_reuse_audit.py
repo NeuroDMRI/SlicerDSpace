@@ -739,6 +739,20 @@ class MicrostructureReuseAuditTests(unittest.TestCase):
 
 class PreprocessingAndBrainMaskReuseAuditTests(unittest.TestCase):
     def test_preprocessing_reuses_across_py_edits_threads_env_and_tool_moves(self) -> None:
+        # Run 46222552208 (Ubuntu repo-only): the PNL route "auto" resolves to "managed" on Linux, and the managed
+        # route keeps the mask thread count (= eddy_threads) in the key (B12), so 2 -> 8 threads missed the cache.
+        # The checks below pin the native route, whose key leaves the thread count out, and run on both hosts.
+        # Each host sees only its own platform.system() in shared.brain_mask; the rest of the process keeps the real one.
+        import platform as real_platform
+        from shared import brain_mask
+
+        for host in ("Darwin", "Linux"):
+            simulated = mock.Mock(wraps=real_platform)
+            simulated.system.return_value = host
+            with self.subTest(host=host), mock.patch.object(brain_mask, "platform", simulated):
+                self._check_preprocessing_reuse()
+
+    def _check_preprocessing_reuse(self) -> None:
         from preprocessing import DwiPreprocessingConfig, run_dwi_preprocessing
         from shared.orchestrator import ProductOrchestratorConfig, _preprocessing_complete
         from test_preprocessing_pipeline import _fake_pnl_mask, _write_fake_backend, _write_nifti_subject
@@ -756,6 +770,8 @@ class PreprocessingAndBrainMaskReuseAuditTests(unittest.TestCase):
                 mrtrix_bin_dir=bin_v1,
                 fsl_bin_dir=bin_v1,
                 eddy_threads=2,
+                # Thread reuse holds for the native PNL route only (B12); "auto" would read the host.
+                pnl_mask_route="native",
             )
             with mock.patch("preprocessing.pipeline.generate_brain_mask", side_effect=_fake_pnl_mask):
                 first = run_dwi_preprocessing(cfg)
@@ -782,6 +798,7 @@ class PreprocessingAndBrainMaskReuseAuditTests(unittest.TestCase):
                         preprocessing_mrtrix_bin_dir=bin_v2,
                         preprocessing_fsl_bin_dir=bin_v2,
                         preprocessing_eddy_threads=8,
+                        pnl_mask_route="native",
                     )
                     self.assertTrue(_preprocessing_complete(subject, "100307", config=orch_cfg))
 

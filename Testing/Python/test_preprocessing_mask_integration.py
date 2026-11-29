@@ -66,6 +66,9 @@ def _pnl_options(root: Path) -> dict:
     _FAKE_PYTHONSLICER[:] = [python]
     return {
         "brain_mask_backend": "pnl_cnn",
+        # The fake PythonSlicer is the native route's interpreter. Route "auto" is "managed" on Linux (SC-1a),
+        # which needs the conda runner and ANTs, so the route is pinned to keep the tests host-independent.
+        "pnl_mask_route": "native",
         "brain_mask_device": "cpu",
         "pnl_mask_model_dir": models,
     }
@@ -112,6 +115,25 @@ def _config(subject: Path, bin_dir: Path, **options) -> DwiPreprocessingConfig:
 
 
 class PreprocessingMaskIntegrationTest(unittest.TestCase):
+    def test_pnl_options_select_the_native_route_on_every_host(self):
+        """The fake PythonSlicer serves only the native route; route ``auto`` is ``managed`` on Linux (SC-1a).
+
+        Ubuntu CI (stock Slicer, no bundled pnl_cnn_torch weights) resolved ``auto`` to ``managed`` and reported
+        pnl_mask_python, pnl_mask_script and the ANTs tools missing, so the test options must pin the route.
+        """
+        from preprocessing.pipeline import _brain_mask_config
+        from shared.brain_mask import inspect_brain_mask_backend
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("shared.brain_mask._has_bundled_native_pnl_assets", return_value=False):
+            root = Path(tmp)
+            config = _config(_write_nifti_subject(root), root / "bin", **_pnl_options(root))
+            for system in ("Linux", "Darwin", "Windows"):
+                with self.subTest(system=system):
+                    inspection = inspect_brain_mask_backend(_brain_mask_config(config), system=system)
+                    self.assertEqual(inspection["pnl_route_resolved"], "native")
+                    self.assertTrue(inspection["available"], inspection["missing_required"])
+
     def test_planning_and_skip_never_generate_a_missing_mask(self):
         for skip in (False, True):
             with self.subTest(skip=skip), tempfile.TemporaryDirectory() as tmp:
@@ -358,7 +380,8 @@ class PreprocessingMaskIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             subject = _write_nifti_subject(root)
-            native = _config(subject, root, pnl_mask_route="native", **_pnl_options(root))
+            native = _config(subject, root, **_pnl_options(root))
+            self.assertEqual(native.pnl_mask_route, "native")
             self.assertEqual(mask_key(native, 1), mask_key(native, 8))
             self.assertEqual(mask_key(replace(native, eddy_threads=2), 1), mask_key(replace(native, eddy_threads=8), 1))
             self.assertNotEqual(mask_key(native, 1), mask_key(replace(native, brain_mask_device="cuda"), 1))

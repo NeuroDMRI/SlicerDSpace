@@ -285,14 +285,21 @@ sys.exit(3 if failed else 0)
             self.assertIn('stage_outcomes', manifest['resource_measurements'])
 
     def test_resource_mode_can_omit_jobs_and_all_resource_parameters(self):
+        # The host CPU allocation must agree with the mocked 16 available CPUs: the product derives the default
+        # budget from len(os.sched_getaffinity(0)), and create_schedule checks the budget against that same set.
+        # Before, Linux CI (4-vCPU runner) read the real affinity and rejected the 16-CPU budget; macOS has no
+        # sched_getaffinity, so the check never ran there.
         with tempfile.TemporaryDirectory() as tmp, \
-             patch('shared.cohort_planning.available_cohort_resources', return_value=(16, 64 * 1024**3)):
+             patch('shared.cohort_planning.available_cohort_resources', return_value=(16, 64 * 1024**3)), \
+             patch('os.sched_getaffinity', create=True, return_value=set(range(16))):
             status, manifest = self.run_fake_batch(Path(tmp), '--scheduler', 'resources', jobs=None)
             self.assertEqual(status, 0)
             self.assertEqual(manifest['jobs'], 2)
             self.assertTrue(manifest['resource_plan']['jobs_automatic'])
             self.assertTrue(manifest['resource_plan']['input_headers']['sub-01']['estimated'])
-            self.assertIn('subject_profiles', json.loads((Path(manifest['resource_schedule']) / 'config.json').read_text()))
+            config = json.loads((Path(manifest['resource_schedule']) / 'config.json').read_text())
+            self.assertIn('subject_profiles', config)
+            self.assertEqual(config['cpu_affinity'], list(range(16)))
 
     def test_actual_cli_blocked_subject_is_not_a_completed_batch(self):
         test_dir = str(Path(__file__).resolve().parent)

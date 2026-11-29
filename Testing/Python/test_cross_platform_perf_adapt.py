@@ -228,8 +228,11 @@ class SharedHardwareAdaptCrossPlatformTests(unittest.TestCase):
                 mock.patch("shared.hardware_adapt.query_host_available_ram_bytes", return_value=256 * 1024**3),
             ):
                 self.assertEqual(dki._resolve_dki_fork_workers(fake_cfg), 72)
+            # Windows has no os.sched_getaffinity; hide the Linux runner's real one so the
+            # simulated host's os.cpu_count() decides the spawn worker count.
             with (
                 mock.patch.object(dki.sys, "platform", "win32"),
+                mock.patch("microstructure.dki.os.sched_getaffinity", side_effect=AttributeError, create=True),
                 mock.patch("shared.hardware_adapt.host_total_ram_gib", return_value=32.0),
             ):
                 self.assertEqual(dki._resolve_dki_fork_workers(fake_cfg), 1)
@@ -268,6 +271,12 @@ class SharedHardwareAdaptCrossPlatformTests(unittest.TestCase):
                     (8, False),
                 )
             self.assertEqual(noddi_accel.resolve_noddi_device("cpu"), "cpu")
+
+    def test_dki_and_noddi_worker_resolution_ignores_real_linux_affinity(self) -> None:
+        # Ubuntu repo-only CI (4-vCPU runner): the real os.sched_getaffinity leaked into the
+        # simulated Windows host and gave 2 spawn workers instead of 4.
+        with mock.patch("os.sched_getaffinity", return_value=set(range(4)), create=True):
+            self.test_dki_and_noddi_linux_fork_worker_resolution()
 
 
 class UKFAdaptivePerformanceTests(unittest.TestCase):

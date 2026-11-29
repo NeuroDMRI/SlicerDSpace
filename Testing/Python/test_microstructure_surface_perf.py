@@ -476,11 +476,20 @@ class MKCurvePerfAndRamSafetyTests(unittest.TestCase):
             patch.dict(sys.modules, {"__main__": fake_main}),
             patch.dict(os.environ, {}, clear=False),
             patch("os.cpu_count", return_value=10),
+            # macOS has no os.sched_getaffinity; hide a Linux host's real one so the
+            # simulated os.cpu_count() decides the spawn worker count.
+            patch("microstructure.dki.os.sched_getaffinity", side_effect=AttributeError, create=True),
             patch("shared.hardware_adapt.host_total_ram_gib", return_value=16.0),
             patch("shared.hardware_adapt.query_host_available_ram_bytes", return_value=int(3.2 * 1024**3)),
         ):
             os.environ.pop("SLICERDSPACE_STAGE_CPUS", None)
             self.assertEqual(dki._resolve_dki_spawn_workers(fake_cfg), 3)
+
+    def test_dki_spawn_workers_16gib_macos_ignores_real_linux_affinity(self) -> None:
+        # Ubuntu repo-only CI (4-vCPU runner): the real os.sched_getaffinity leaked into the
+        # simulated macOS host and gave 2 spawn workers instead of 3.
+        with patch("os.sched_getaffinity", return_value=set(range(4)), create=True):
+            self.test_dki_spawn_workers_enables_three_workers_on_16gib_macos()
 
 
 class NoddiAccelPerfTests(unittest.TestCase):

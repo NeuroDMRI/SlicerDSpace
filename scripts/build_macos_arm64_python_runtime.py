@@ -197,13 +197,6 @@ def _prune_bloat(runtime_dir: Path) -> None:
         runtime_dir / "lib" / "python3.12" / "ensurepip",
         runtime_dir / "lib" / "python3.12" / "site-packages" / "torch" / "include",
         runtime_dir / "lib" / "python3.12" / "site-packages" / "torch" / "test",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "scipy" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "numpy" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "matplotlib" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "pandas" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "sklearn" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "skimage" / "tests",
-        runtime_dir / "lib" / "python3.12" / "site-packages" / "dipy" / "testing",
     )
     for d in prune_dirs:
         if d.exists() or d.is_symlink():

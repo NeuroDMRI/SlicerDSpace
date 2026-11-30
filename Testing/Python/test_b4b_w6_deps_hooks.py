@@ -266,8 +266,10 @@ class D4TorchNumpyProbeTests(unittest.TestCase):
         specs, statuses = self._statuses_for_torch()
         probe = {"numpy_version": "2.4.6", "torch_version": "2.2.2", "ok": False, "abi_mismatch": True,
                  "error": "Numpy is not available"}
+        # The generic hint is for a host that is not an Apple Silicon Mac (fbec9924 gives arm64 Macs their own hint).
         with patch.object(self.env, "torch_numpy_abi_probe", return_value=probe), \
-                patch("shared.bundled_python.activation_problem", return_value=None):
+                patch("shared.bundled_python.activation_problem", return_value=None), \
+                patch("shared.macos_python_runtime.is_macos_arm64_host", return_value=False):
             rows = self.env._runtime_compatibility_statuses(specs, statuses)
         row = next(item for item in rows if item.key == "torch_numpy_abi")
         self.assertEqual(row.status, "missing")
@@ -276,6 +278,21 @@ class D4TorchNumpyProbeTests(unittest.TestCase):
         # b2-os, decision 4: the reason and the fix are two sentences, so the row does not repeat the reason.
         self.assertEqual(row.details["notes"], "PyTorch cannot exchange arrays with NumPy 2.4.6 in this Slicer.")
         self.assertEqual(row.install_hint, "Reinstall the SlicerDSpace package for this Slicer.")
+
+    def test_d4_apple_silicon_hint_points_at_the_arm64_runtime_only_when_it_is_missing(self) -> None:
+        specs, statuses = self._statuses_for_torch()
+        probe = {"numpy_version": "2.4.6", "torch_version": "2.2.2", "ok": False, "abi_mismatch": True,
+                 "error": "Numpy is not available"}
+        hints = {}
+        for label, runtime in (("missing", None), ("installed", "/runtime/bin/python3")):
+            with patch.object(self.env, "torch_numpy_abi_probe", return_value=probe), \
+                    patch("shared.bundled_python.activation_problem", return_value=None), \
+                    patch("shared.macos_python_runtime.is_macos_arm64_host", return_value=True), \
+                    patch("shared.macos_python_runtime.resolve_macos_arm64_python", return_value=runtime):
+                rows = self.env._runtime_compatibility_statuses(specs, statuses)
+            hints[label] = next(item for item in rows if item.key == "torch_numpy_abi").install_hint
+        self.assertTrue(hints["missing"].startswith("Click 'Check for updates' to install the macOS Apple Silicon"))
+        self.assertEqual(hints["installed"], "Reinstall the SlicerDSpace package for this Slicer.")
 
     def test_d4_doctor_adds_no_row_when_torch_and_numpy_agree(self) -> None:
         specs, statuses = self._statuses_for_torch()

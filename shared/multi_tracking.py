@@ -138,6 +138,7 @@ def _run_locked(config, *, layout, name, log=None):
         # P2-R51agg: the aggregate records the variants' effective WMA sources, not ``all`` (children are unchanged).
         effective = {_recorded_bundle_sources(child).get("wma") for child in variants(config) if "wma" in child.targets}
         effective.discard(None)
+        effective.discard("all")  # P3-R51agg: a child that kept ``all`` (a supplied file or SAF) names no source
         if effective:
             recorded_sources["wma"] = ",".join(sorted(effective))
     tasks, children = [], []

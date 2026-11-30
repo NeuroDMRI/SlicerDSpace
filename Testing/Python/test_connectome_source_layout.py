@@ -594,6 +594,40 @@ class ArchiveAndMigrationTests(unittest.TestCase):
         self.assertIn("own ukf", self._qc_text("ukf"))
         self.assertIn("Status: skipped", self._qc_text("csd_act"))
 
+    def test_p3_qc_key_points_at_a_per_source_text_when_flat_files_also_exist(self) -> None:
+        """P3-qc-key: ``published["qc:<task>"]`` and ``["qc"]`` prefer the first per-source text over the flat one."""
+
+        task = "connectome.streamline_count"
+        csv = f"source_node,target_node,value\n10,20,1\n"
+        for folder in (self.layout.connectome, self.layout.connectome / "ukf", self.layout.connectome / "csd_act"):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{SID}_streamline_count.csv").write_text(csv, encoding="utf-8")
+        result = migrate_subject_output_tree(self.root, clean_legacy=False)
+        qc_root = self.layout.qc / "05_connectome"
+        self.assertTrue((qc_root / "streamline_count.txt").is_file())  # the flat legacy text exists too
+        expected = qc_root / "csd_act" / "streamline_count.txt"  # first source in sorted order
+        self.assertEqual(result["published"][f"qc:{task}"], expected)
+        self.assertEqual(result["qc"][task], expected)
+        self.assertEqual(len(result["qc_all"][task]), 3)
+
+    def test_p3_qc_key_follow_up_counts_per_source_texts_already_on_disk(self) -> None:
+        """P3-qc-key follow-up: the migration skips a source whose text exists, yet the key still points at it."""
+
+        task = "connectome.streamline_count"
+        qc_root = self.layout.qc / "05_connectome"
+        for source in ("ukf", "csd_act"):
+            (qc_root / source).mkdir(parents=True)
+            (qc_root / source / "streamline_count.txt").write_text(f"OWN {source}\n", encoding="utf-8")
+        (qc_root / "streamline_count.txt").write_text("OLD FLAT\n", encoding="utf-8")
+        for folder in (self.layout.connectome, self.layout.connectome / "ukf"):  # a flat and a ukf matrix
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{SID}_streamline_count.csv").write_text("source_node,target_node,value\n10,20,1\n", encoding="utf-8")
+        result = migrate_subject_output_tree(self.root, clean_legacy=False)
+        expected = qc_root / "csd_act" / "streamline_count.txt"  # first source in sorted order, even without a matrix
+        self.assertEqual(result["published"][f"qc:{task}"], expected)
+        self.assertEqual(result["qc"][task], expected)
+        self.assertEqual((qc_root / "ukf" / "streamline_count.txt").read_text(encoding="utf-8"), "OWN ukf\n")
+
 
 if __name__ == "__main__":
     unittest.main()

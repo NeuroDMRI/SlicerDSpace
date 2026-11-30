@@ -172,19 +172,30 @@ class PublishedLayoutTests(unittest.TestCase):
         (layout.tractography / "M").mkdir(parents=True, exist_ok=True)
         for relative in ("S_ukf.vtk", "M/x_ukf.vtk", "B_ukf.vtk", "a_ukf.vtk"):
             (layout.tractography / relative).write_text("vtk", encoding="utf-8")
-        real_glob = Path.glob
-
-        def reversed_glob(self_path, pattern):  # a different file-system order, as on Windows
-            return iter(sorted(real_glob(self_path, pattern), key=lambda p: str(p).lower(), reverse=True))
-
-        for label, patcher in (("posix", mock.patch.object(Path, "glob", real_glob)),
-                               ("reversed", mock.patch.object(Path, "glob", reversed_glob))):
-            with self.subTest(order=label), patcher:
-                found = _resolve_wma_input_tractography(self.root, None)
-                self.assertEqual(found.name, "a_ukf.vtk")
+        self.assertEqual(_resolve_wma_input_tractography(self.root, None).name, "a_ukf.vtk")
         (layout.tractography / "a_ukf.vtk").unlink()
         (layout.tractography / "B_ukf.vtk").unlink()
         self.assertEqual(_resolve_wma_input_tractography(self.root, None).name, "S_ukf.vtk")
+
+    def test_p3_wma_order_rank_gives_the_same_first_choice_as_a_case_insensitive_sort(self) -> None:
+        """P3-WMA-test: ``_wma_candidate_rank`` itself, not a patched glob (the code re-sorts the glob result)."""
+
+        from shared.orchestrator import _wma_candidate_rank
+        root = Path("/subject/03_tractography")
+        names = ["S_ukf.vtk", "M/x_ukf.vtk", "B_ukf.vtk", "a_ukf.vtk", "Z/deep/q_ukf.vtk"]
+        paths = [root / name for name in names]
+        by_rank = sorted(paths, key=lambda path: _wma_candidate_rank(root, path))
+        # A Windows-like glob is case-insensitive, a POSIX glob is case-sensitive: neither changes the rank order.
+        windows_like = sorted(paths, key=lambda path: str(path).lower())
+        posix_like = sorted(paths, key=str)
+        for label, order in (("windows", windows_like), ("posix", posix_like), ("reversed", windows_like[::-1])):
+            with self.subTest(glob_order=label):
+                self.assertEqual(sorted(order, key=lambda path: _wma_candidate_rank(root, path)), by_rank)
+        self.assertEqual(by_rank[0].name, "a_ukf.vtk")  # same first choice as the case-insensitive sort of the top level
+        top_level = [path for path in windows_like if len(path.relative_to(root).parts) == 1]
+        self.assertEqual(by_rank[0], top_level[0])
+        depths = [len(path.relative_to(root).parts) for path in by_rank]
+        self.assertEqual(depths, sorted(depths))  # shallower paths come first
 
     def test_b2_resume_after_layout_move_republishes_without_rerunning(self) -> None:
         """Resume: the three completion checks read only the stage folder; a finished stage is published again.
@@ -664,6 +675,28 @@ class ManifestRecordTests(unittest.TestCase):
         record, _ = self._manifests(targets=("tractography", "wma"), tracking="ukf,csd_act", bundles="wma",
                                     bundle_sources={"wma": "all"})
         self.assertEqual(record["bundle_sources"], {"wma": "csd_act,ukf"})
+
+    def test_p3_r51agg_aggregate_skips_a_child_that_records_all(self) -> None:
+        """P3-R51agg: a child that keeps ``wma: all`` (a supplied WMA file) adds nothing to the aggregate's join.
+
+        No plain run mixes ``all`` and a named source across children, so one child's record is forced to ``all``.
+        """
+
+        from shared import orchestrator
+        real = orchestrator._recorded_bundle_sources
+
+        def forced(config):
+            recorded = real(config)
+            if config.tractography_backend == "ukf" and recorded.get("wma"):
+                recorded = {**recorded, "wma": "all"}
+            return recorded
+
+        with mock.patch.object(orchestrator, "_recorded_bundle_sources", forced):
+            record, children = self._manifests(targets=("tractography", "wma"), tracking="ukf,csd_act", bundles="wma",
+                                               bundle_sources={"wma": "all"})
+        by_backend = {child["tractography_backend"]: child["bundle_sources"] for child in children}
+        self.assertEqual(by_backend, {"ukf": {"wma": "all"}, "csd_act": {"wma": "csd_act"}})
+        self.assertEqual(record["bundle_sources"], {"wma": "csd_act"})
 
 
 class FakeCombo:

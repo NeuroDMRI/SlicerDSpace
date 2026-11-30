@@ -1301,6 +1301,16 @@ def migrate_subject_output_tree(
     _refresh_microstructure_manifest_flags(layout, roi_csv=published.get("microstructure_roi_csv") if isinstance(published.get("microstructure_roi_csv"), Path) else None)
     qc_all: dict[str, list[Path]] = {}
     qc_written = _migrate_qc_from_stage_caches(layout, subject_id, all_paths=qc_all)
+    # P3-qc-key: the primary text of a task is a per-source text (first source in sorted order) when one exists on
+    # disk, written now or by an earlier run; the flat legacy text stays only when there is none.
+    from shared.qc_text_summary import QC_TASK_SUBPATHS, qc_summary_path_for_task
+    for task_name in sorted(set(qc_written) | {t for t in QC_TASK_SUBPATHS if t.startswith(("connectome.", "bundles."))}):
+        pattern = qc_summary_path_for_task(layout.qc, task_name, "*")
+        if pattern is None or "*" not in pattern.as_posix():
+            continue
+        existing = sorted(p for p in layout.qc.glob(pattern.relative_to(layout.qc).as_posix()) if p.is_file())
+        if existing:
+            qc_written[task_name] = existing[0]
     for k, qpath in qc_written.items():
         published[f"qc:{k}"] = qpath
 

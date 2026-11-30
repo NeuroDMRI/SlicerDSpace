@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,27 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CLI_PATH = REPO_ROOT / "run_subject_pipeline.py"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+
+# A native library in the child can write to fd 1 around the CLI output: on macOS runners LAPACK DLAMC2 prints
+# "WARNING. The value EMIN may be incorrect ..." (run 46376636416). Parse only the CLI's own JSON document or path.
+def _stdout_json(completed):
+    text = completed.stdout
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"^[\[{]", text, re.M):
+        try:
+            return decoder.raw_decode(text, match.start())[0]
+        except json.JSONDecodeError:
+            continue
+    return json.loads(text)
+
+
+def _stdout_path(completed):
+    lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if Path(line).exists():
+            return Path(line)
+    return Path(lines[-1] if lines else "")
 
 
 class RunSubjectPipelineCliTest(unittest.TestCase):
@@ -97,7 +119,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            manifest = json.loads(Path(completed.stdout.strip()).read_text(encoding="utf-8"))
+            manifest = json.loads(_stdout_path(completed).read_text(encoding="utf-8"))
 
         self.assertEqual(saved["recent"]["subject_root"], subject_root.resolve().as_posix())
         self.assertEqual(
@@ -162,7 +184,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             mrconvert = next(
                 item
                 for item in payload["environment"]["dependencies"]
@@ -197,7 +219,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             self.assertEqual(payload["subject_id"], "100307")
             self.assertTrue(payload["run_manifest_path"].endswith("_orchestration_manifest.json"))
             task_names = [task["name"] for task in payload["tasks"]]
@@ -237,7 +259,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            manifest_path = Path(completed.stdout.strip())
+            manifest_path = _stdout_path(completed)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["subject_id"], "subjectA")
             self.assertEqual(manifest["targets"], ["validation", "microstructure", "tractography"])
@@ -271,7 +293,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             task_names = [task["name"] for task in payload["tasks"]]
             # C1: the closure adds the anatomy, surface and CSD/ACT tracking that SAF/WMA/TractCloud need.
             self.assertEqual([name for name in task_names if name.split("@")[0] in
@@ -307,7 +329,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             task_names = [task["name"] for task in payload["tasks"]]
             self.assertEqual([name for name in task_names if name.startswith("bundles.")],
                              ["bundles.wmql@csd_act", "bundles.tractcloud@csd_act", "bundles.wma@ukf"])
@@ -338,7 +360,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            manifest_path = Path(completed.stdout.strip())
+            manifest_path = _stdout_path(completed)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["microstructure_stages"], ["dti", "freewater", "noddi", "dki"])
             self.assertTrue(manifest["microstructure_run_free_water"])
@@ -379,7 +401,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            manifest_path = Path(completed.stdout.strip())
+            manifest_path = _stdout_path(completed)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["microstructure_free_water_chunk_size"], 1)
             self.assertEqual(manifest["microstructure_free_water_engine"], "joblib")
@@ -407,7 +429,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             self.assertEqual([task["name"] for task in payload["tasks"]],
                              ["microstructure.dti", "surface.ddsurfer", "surface.ddsurfer_postprocess"])
             self.assertEqual([task["requested"] for task in payload["tasks"]], [False, False, True])
@@ -437,7 +459,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            manifest_path = Path(completed.stdout.strip())
+            manifest_path = _stdout_path(completed)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["postprocess_atlases"], ["aparc", "aparc.a2009s"])
 
@@ -456,7 +478,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 check=True, capture_output=True, text=True,
             )
 
-            manifest = json.loads(Path(completed.stdout.strip()).read_text(encoding="utf-8"))
+            manifest = json.loads(_stdout_path(completed).read_text(encoding="utf-8"))
             self.assertFalse(manifest["preprocessing_dipy_run_gibbs"])
             for removed in ("preprocessing_backend", "preprocessing_dipy_denoise_method",
                             "preprocessing_dipy_run_motion_correction"):
@@ -504,7 +526,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             self.assertEqual(payload["environment"]["kind"], "environment_doctor")
             report_paths = payload["report_paths"]
             self.assertTrue(Path(report_paths["json"]).is_file())
@@ -537,7 +559,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             dependency_keys = {item["key"] for item in payload["environment"]["dependencies"]}
             self.assertIn("device:segmentation:cuda", dependency_keys)
 
@@ -569,7 +591,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 text=True,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             plan = payload["run_plan"]
             self.assertEqual(plan["kind"], "slicerddsurfer_run_plan")
             self.assertTrue(Path(payload["run_plan_path"]).is_file())
@@ -607,7 +629,7 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                 env=env,
             )
 
-            payload = json.loads(completed.stdout)
+            payload = _stdout_json(completed)
             self.assertEqual(payload["tasks"][0]["status"], "blocked")
             self.assertIn("preflight missing dependencies", payload["tasks"][0]["reason"])
             manifest = json.loads(Path(payload["run_manifest_path"]).read_text(encoding="utf-8"))
@@ -669,6 +691,58 @@ class MrtrixNthreadsArgumentTest(unittest.TestCase):
         # args.mrtrix_nthreads can be forwarded to it directly.
         self.assertIsNone(ProductOrchestratorConfig.__dataclass_fields__["mrtrix_nthreads"].default)
 
+
+_LAPACK_EMIN_WARNING = (
+    "WARNING. The value EMIN may be incorrect: - EMIN =    -1073\n"
+    "If, after inspection, the value EMIN looks acceptable please comment out\n"
+    " the IF block as marked within the code of routine DLAMC2,\n"
+    " otherwise supply EMIN explicitly.\n"
+)
+
+
+class NativeStdoutNoiseCliTest(unittest.TestCase):
+    """The CLI stdout parse survives a native warning written to fd 1 before and after the CLI output."""
+
+    def setUp(self) -> None:
+        RunSubjectPipelineCliTest.setUp(self)
+        self._hook_dir = tempfile.TemporaryDirectory()
+        hook = Path(self._hook_dir.name) / "sitecustomize.py"
+        hook.write_text(
+            "import atexit, os, sys, sysconfig, importlib.util\n"
+            f"_W = {_LAPACK_EMIN_WARNING!r}.encode()\n"
+            "sys.stdout.flush(); os.write(1, _W)\n"
+            "atexit.register(lambda: (sys.stdout.flush(), os.write(1, _W)))\n"
+            "_orig = os.path.join(sysconfig.get_paths()['stdlib'], 'sitecustomize.py')\n"
+            "if os.path.isfile(_orig):\n"
+            "    _spec = importlib.util.spec_from_file_location('_original_sitecustomize', _orig)\n"
+            "    _spec.loader.exec_module(importlib.util.module_from_spec(_spec))\n",
+            encoding="utf-8",
+        )
+        self._previous_pythonpath = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = os.pathsep.join(
+            part for part in (self._hook_dir.name, self._previous_pythonpath) if part
+        )
+
+    def tearDown(self) -> None:
+        if self._previous_pythonpath is None:
+            os.environ.pop("PYTHONPATH", None)
+        else:
+            os.environ["PYTHONPATH"] = self._previous_pythonpath
+        self._hook_dir.cleanup()
+        RunSubjectPipelineCliTest.tearDown(self)
+
+    def test_the_hook_really_writes_the_warning_to_child_stdout(self) -> None:
+        completed = subprocess.run(
+            [sys.executable, "-c", "print('{}')"], check=True, capture_output=True, text=True
+        )
+        self.assertEqual(completed.stdout.count("The value EMIN may be incorrect"), 2)
+
+    test_shared_user_config_with_native_stdout_noise = (
+        RunSubjectPipelineCliTest.test_shared_user_config_reuses_subject_and_resolved_defaults
+    )
+    test_doctor_cuda_device_with_native_stdout_noise = (
+        RunSubjectPipelineCliTest.test_doctor_records_requested_cuda_device
+    )
 
 if __name__ == "__main__":
     unittest.main()

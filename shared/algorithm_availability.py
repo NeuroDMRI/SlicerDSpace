@@ -249,21 +249,26 @@ def _sidecar(source: Path, suffix: str) -> Path:
 def _import_pending(subject_root: Path, output_root: Optional[Path]) -> bool:
     """F2: True when the run would (re)import this subject before it reads ``input/``.
 
-    ``run_subject_products`` re-imports a convertible source (``find_convertible_input``; its receipt test lives inside
-    ``prepare_convertible_root`` and depends on the target workspace), and switches to a DICOM conversion whose
+    ``run_subject_products`` re-imports a convertible source whose receipt is not current
+    (``convertible_receipt_is_current``; it depends on the target workspace), and switches to a DICOM conversion whose
     receipt sits in a separate workspace (``prepare_dicom_root``). Either way the staged ``input/`` files may not be
     the ones that run, so the answer is unknown.
     """
-    from shared.convertible_input import find_convertible_input
+    from shared.convertible_input import convertible_receipt_is_current, find_convertible_input
+    from shared.io_layout import subject_layout
 
+    workspace = subject_layout(subject_root, output_root=output_root).workspace_root if output_root is not None else None
     if find_convertible_input(subject_root) is not None:
-        return True
+        # R17: a current receipt in the subject root means the run reuses the staged input/. A receipt that is current
+        # in a separate workspace does not: the gate reads the subject root, the run reads that workspace (unknown).
+        if workspace is not None and workspace != subject_root:
+            return True
+        if not convertible_receipt_is_current(subject_root, workspace):
+            return True
     if output_root is None:
         return False
     from shared.dicom_input import RECEIPT
-    from shared.io_layout import subject_layout
 
-    workspace = subject_layout(subject_root, output_root=output_root).workspace_root
     return workspace != subject_root and (workspace / "input" / RECEIPT).is_file()
 
 

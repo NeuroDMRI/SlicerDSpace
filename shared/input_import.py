@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -668,10 +669,43 @@ def _import_source_signatures(
             "metadata": _path_signature(metadata),
             "mask": mask_sig,
         }
-    return {
+    signatures = {
         "dwi": _path_signature(source),
         "mask": mask_sig,
     }
+    data_file = _nhdr_data_file(source)
+    if data_file is not None and (raw_sig := _path_signature(data_file)) is not None:
+        signatures["raw"] = raw_sig  # R29: an edited data file under the same header is another input state
+    return signatures
+
+
+def _nhdr_data_file(header: Path) -> Path | None:
+    """The single data file that an NHDR header names (relative to the header), else ``None``."""
+    if header.suffix.lower() != ".nhdr":
+        return None
+    try:
+        text = header.read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return None
+    match = re.search(r"^data\s*file\s*:\s*(.+)$", text, re.IGNORECASE | re.MULTILINE)
+    if match is None:
+        return None
+    value = match.group(1).strip()
+    if not value or value.upper().startswith("LIST") or "%" in value:
+        return None
+    path = Path(value)
+    return path if path.is_absolute() else header.parent / path
+
+
+def _legacy_without_raw(saved: Mapping[str, Any], current: Mapping[str, Any]) -> bool:
+    """R29: a manifest made before NHDR data files were signed matches once, when the current ``raw`` signature is
+    the header's own data file (a detached-tile data file that differs from it is another input)."""
+    raw, dwi = current.get("raw"), current.get("dwi")
+    if "raw" in saved or not isinstance(raw, Mapping) or not isinstance(dwi, Mapping):
+        return False
+    own = _nhdr_data_file(Path(str(dwi.get("path") or "")))
+    return (own is not None and _same_path(raw.get("path", ""), own)
+            and {key: value for key, value in current.items() if key != "raw"} == dict(saved))
 
 
 def _output_signatures(targets: dict[str, Path]) -> dict[str, Any]:
@@ -690,8 +724,8 @@ INTENT_MARKER_NAME = "input_import_intent.json"
 SUBJECT_SUFFIX_LIMIT = 99
 _OPTIONAL_SIGNATURE_KEYS = frozenset({"metadata", "mask"})
 _AUTO_DICOM_RECEIPT = "auto_dicom_import.json"  # shared.dicom_input.RECEIPT (automatic DICOM import)
-# FE1: "Check environment dependencies" writes its reports here (relative to the subject root) before any import.
-_ENVIRONMENT_SCAFFOLD = ("outputs", "00_run_metadata", "environment")
+# FE1: "Check environment dependencies" writes its reports under the layout's run-metadata folder (R30: it follows
+# the Output Folder, so ``<ID>/output`` is also possible) before any import.
 
 
 @dataclass(frozen=True)
@@ -776,6 +810,29 @@ def subject_root_rule(output_text: str, fallback_parent: str | Path) -> Callable
     return root_for_id
 
 
+def subject_output_rule(output_text: str) -> Callable[[str], Path | None]:
+    """The output root of one subject ID under the GUI rule (``None`` for an empty Output Folder)."""
+
+    def output_root_for_id(subject_id: str) -> Path | None:
+        from shared.ui_run_controller import resolve_single_subject_output_root
+
+        root = resolve_single_subject_output_root(output_text, subject_id)
+        return root.expanduser().resolve() if root is not None else None
+
+    return output_root_for_id
+
+
+def _environment_scaffold(root: Path, output_root: Path | None) -> Path | None:
+    """The folder under ``root`` where the environment check writes (R30: the layout's ``run_metadata``)."""
+    from shared.io_layout import subject_layout
+
+    layout = subject_layout(root, output_root=output_root)
+    try:
+        return root / (layout.run_metadata / "environment").relative_to(layout.subject_root)
+    except ValueError:
+        return None  # the reports sit outside this subject folder
+
+
 def _read_json_object(path: Path) -> dict[str, Any] | None:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -814,6 +871,15 @@ def _recorded_source(manifest: Mapping[str, Any]) -> str:
     return str(series.get("source") or detached.get("header") or plan.get("source") or "")
 
 
+def _signed_from_temporary_header(saved: Any, plan: Mapping[str, Any]) -> bool:
+    """R27: a detached-NRRD manifest whose ``dwi`` signature is of another file than the header the plan records."""
+    detached = plan.get("detached_nrrd") if isinstance(plan.get("detached_nrrd"), Mapping) else {}
+    header = str(detached.get("header") or "")
+    dwi = saved.get("dwi") if isinstance(saved, Mapping) else None
+    signed = str(dwi.get("path") or "") if isinstance(dwi, Mapping) else ""
+    return bool(header) and not _same_path(header, signed or None)
+
+
 def _same_path(left: str, right: Path | str | None) -> bool:
     if not left or right is None:
         return False
@@ -837,6 +903,7 @@ def _subject_root_decision(
     identity: Mapping[str, Any],
     source: Path | None,
     source_kind: str | None,
+    output_root: Path | None = None,
 ) -> str | None:
     """Rules 1-4 of D3.2 for one candidate root; ``None`` means "not this input, try the next ID"."""
     if not root.exists() and not root.is_symlink():
@@ -844,18 +911,20 @@ def _subject_root_decision(
     if not root.is_dir():
         return None
     input_dir = root / "input"
-    if not _holds_data(root, input_dir / INTENT_MARKER_NAME, root.joinpath(*_ENVIRONMENT_SCAFFOLD)):
+    if not _holds_data(root, input_dir / INTENT_MARKER_NAME, _environment_scaffold(root, output_root)):
         return "new"
     if (input_dir / _AUTO_DICOM_RECEIPT).exists():
         return None  # automatically imported data: never overwritten by a tile import
     manifest = _read_json_object(input_dir / "input_import_manifest.json")
     if manifest is not None and manifest.get("status") == "completed":
+        plan = manifest.get("plan") if isinstance(manifest.get("plan"), Mapping) else {}
         if "source_signatures" in manifest:
             saved = manifest.get("source_signatures")
             if isinstance(saved, Mapping) and input_identity(saved) == identity:
                 return "same_input"
-            return None
-        plan = manifest.get("plan") if isinstance(manifest.get("plan"), Mapping) else {}
+            if not _signed_from_temporary_header(saved, plan):
+                return None
+            # R27: the saved signature names a temporary header copy, not the user's header: use the legacy rule.
         if (source is not None and source_kind and plan.get("source_kind") == source_kind
                 and _same_path(_recorded_source(manifest), source)
                 and _same_legacy_series(plan, identity)):
@@ -874,10 +943,13 @@ def choose_subject_for_source(
     *,
     source: Path | None = None,
     source_kind: str | None = None,
+    output_root_for_id: Callable[[str], Path | None] | None = None,
 ) -> SubjectChoice:
     """D3.2: the subject ID and folder for this input: ``base``, ``base_2``, ... ``base_99``; the first match wins.
 
     ``source`` and ``source_kind`` are needed only for the legacy rule (a manifest made before signatures).
+    ``output_root_for_id`` (R30) gives the output root of a candidate ID (``subject_output_rule``); the environment
+    reports under its run-metadata folder do not count as data.
     The function creates nothing; it reads the candidate folders.
     """
     base = str(base_id or "").strip()
@@ -894,7 +966,8 @@ def choose_subject_for_source(
     for index in range(1, SUBJECT_SUFFIX_LIMIT + 1):
         candidate = base if index == 1 else f"{base}_{index}"
         root = Path(root_for_id(candidate))
-        decision = _subject_root_decision(root, identity, source, source_kind)
+        output_root = output_root_for_id(candidate) if output_root_for_id is not None else None
+        decision = _subject_root_decision(root, identity, source, source_kind, output_root)
         if decision is not None:
             return SubjectChoice(subject_id=candidate, subject_root=root, decision=decision, base_id=base)
     raise ValueError(
@@ -1182,14 +1255,19 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
             saved = json.loads(targets["manifest"].read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = None
+        old_signatures = (isinstance(saved, dict) and isinstance(saved.get("source_signatures"), dict)
+                          and _legacy_without_raw(saved["source_signatures"], source_sigs))
         if (
             isinstance(saved, dict)
             and saved.get("status") == "completed"
-            and saved.get("source_signatures") == source_sigs
+            and (saved.get("source_signatures") == source_sigs or old_signatures)
             and isinstance(saved.get("output_signatures"), dict)
             and saved.get("output_signatures") == _output_signatures(targets)
             and (source_kind != "nrrd" or backend != "dwiconvert" or _nrrd_import_gradients_current(source, targets))
         ):
+            if old_signatures:  # reused once: the manifest now records the data file, so the next edit is seen
+                saved = {**saved, "source_signatures": source_sigs}
+                _write_manifest_atomic(targets["manifest"], saved)
             return {**saved, "status": "completed", "reused": True, "runtime_seconds": 0.0}
     if not config.dry_run and not config.force:
         if config.output_kind == 'compat-nrrd':

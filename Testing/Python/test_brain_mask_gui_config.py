@@ -343,6 +343,7 @@ class BrainMaskGuiConfigTest(unittest.TestCase):
                                     _effective_output_root_text=lambda text="": text)
             paths = {key: root / key for key in PNL_MODES}
             owner._microstructure_dki_enabled = lambda: False
+            owner._filtered_run_request = lambda: None
             kwargs = doctor_kwargs(owner, external_paths=paths)
             self.assertTrue(kwargs["brain_mask_required"])
             self.assertEqual(kwargs["brain_mask_backend"], "pnl_cnn")
@@ -385,7 +386,7 @@ class BrainMaskGuiConfigTest(unittest.TestCase):
                 connectomeBackend="python", ddsegDevice="auto", device="auto")
             owner = SimpleNamespace(_parameterNode=node, _selected_environment_targets=lambda: ("microstructure",),
                 _tractography_backend_text=lambda: "dti_det", _microstructure_stage_flags=lambda: (False, False),
-                _microstructure_dki_enabled=lambda: False, _closure_tractography_backend_text=lambda: "dti_det",
+                _microstructure_dki_enabled=lambda: False, _closure_tractography_backend_text=lambda: "dti_det", _filtered_run_request=lambda: None,
                 _effective_output_root_text=lambda text="": text)
             self.assertFalse(doctor_kwargs(owner, external_paths={})["brain_mask_required"])
             (folder / "nodif_brain_mask.nii.gz").unlink()

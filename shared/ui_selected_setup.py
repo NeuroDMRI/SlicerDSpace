@@ -401,7 +401,7 @@ def selected_setup_plan(owner, result, *, repair=False):
     installed, loaded = extension_states(manager, slicer.modules)
     # C2/K1: everything below follows the one closure the doctor and the run use (no second expansion).
     from shared.target_closure import Closure, closure_notice
-    closure = owner._selected_closure()
+    closure = owner._run_closure()  # R21: the request Run sends (data and OS filtered)
     fallback_ukf = False
     if closure is None:
         # N3: no parameter node. The doctor result's targets are already closed, so take them
@@ -440,7 +440,8 @@ def selected_setup_plan(owner, result, *, repair=False):
         use_native_runtime=use_native)
     # C4: the result's targets are already closed, so the owner (which knows what was ticked) words the notice.
     notice = getattr(owner, "_closure_notice_text", None)
-    notice = notice() if callable(notice) else ""
+    # R21: the notice of the request Run sends (data filtered), like the closure above.
+    notice = notice(data_filtered=True) if callable(notice) else ""
     plan["also_runs"] = notice if isinstance(notice, str) else closure_notice(closure)
     plan["closure_targets"] = list(closure.targets)
     return plan

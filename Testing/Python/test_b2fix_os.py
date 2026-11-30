@@ -142,7 +142,9 @@ class F8BatchLogTest(RunClickCase):
     def test_b2fix_os_F8_batch_run_logs_the_skip_before_submitting(self):
         """F8 (Opus P2, Codex P2): the batch branch returned before _log_data_skips."""
         batch_root = self.root / "batch"
-        batch_root.mkdir()
+        (batch_root / "sub-01" / "input").mkdir(parents=True)  # R99: the batch folder needs a runnable subject
+        for name in ("data.nii.gz", "bvals", "bvecs"):
+            (batch_root / "sub-01" / "input" / name).touch()
         widget = self.widget(batch=True, targetSurfacePostprocess=True, batchRoot=str(batch_root))
         self.click(widget)
         self.assertEqual(len(self.started), 1, (self.status, self.logged))

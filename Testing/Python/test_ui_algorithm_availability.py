@@ -6,6 +6,8 @@ The data rules and their agreement with the planner are tested in ``test_algorit
 from __future__ import annotations
 
 import contextlib
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -216,6 +218,48 @@ class PendingImportTest(TempCase):
         self.assertIsNone(availability.current_gate_inputs(owner))
         self.assertEqual(availability.current_data_blocks(owner), {})
         self.assertEqual(availability.current_data_blocks(owner, fresh=True), {})
+
+    def test_r17_a_convertible_source_with_a_current_receipt_still_gives_the_inputs(self):
+        root = self.root / "conv"
+        write_gradients(root / "data.nii.gz", root / "bvals", root / "bvecs", SINGLE_SHELL)
+        from shared.convertible_input import RECEIPT, _source_signature, find_convertible_input
+
+        kind, source, _, extra = find_convertible_input(root)
+        write_subject(root, SINGLE_SHELL)  # the import already in input/
+        (root / "input" / RECEIPT).write_text(
+            json.dumps({"kind": kind, "signature": _source_signature(source, extra)}) + "\n")
+        owner = make_owner(root)
+        inputs = availability.current_gate_inputs(owner)
+        self.assertIsNotNone(inputs)
+        self.assertEqual(Path(inputs["bval"]), root.resolve() / "input" / "bvals")
+        self.assertIn("noddi", availability.current_data_blocks(owner))
+        # the source changes after the import: the receipt is stale and the data is unknown again
+        bvals = root / "bvals"
+        before = bvals.stat().st_mtime_ns
+        bvals.write_text(THREE_GROUPS + "\n")  # same size as SINGLE_SHELL; the receipt signature is path + size + mtime
+        os.utime(bvals, ns=(before + 2_000_000_000, before + 2_000_000_000))  # Windows can keep the old coarse mtime
+        self.assertIsNone(availability.current_gate_inputs(make_owner(root), fresh=True))
+
+    def test_r17_fix_a_current_receipt_in_a_separate_workspace_leaves_the_gate_unknown(self):
+        from shared.convertible_input import RECEIPT, _source_signature, find_convertible_input
+        from shared.io_layout import subject_layout
+        from shared.ui_run_controller import resolve_single_subject_output_root
+
+        root = self.root / "conv"
+        write_gradients(root / "data.nii.gz", root / "bvals", root / "bvecs", THREE_GROUPS)  # the source: two shells
+        write_subject(root, SINGLE_SHELL)  # an older single-shell import in subject_root/input
+        (root / "input" / RECEIPT).write_text('{"kind": "nifti", "signature": {"source": "old"}}\n')
+        output_text = str(self.root / "out")
+        output_root = resolve_single_subject_output_root(output_text, "sub").resolve()
+        workspace = subject_layout(root.resolve(), output_root=output_root).workspace_root
+        self.assertNotEqual(workspace, root.resolve())
+        write_subject(workspace, THREE_GROUPS)  # the current import in the separate workspace
+        kind, source, _, extra = find_convertible_input(root)
+        (workspace / "input" / RECEIPT).write_text(
+            json.dumps({"kind": kind, "signature": _source_signature(source, extra)}) + "\n")
+        owner = make_owner(root, outputDirectory=output_text)
+        self.assertIsNone(availability.current_gate_inputs(owner))
+        self.assertEqual(availability.current_data_blocks(owner), {})  # NODDI is not dropped from the old b-values
 
     def test_f2_a_dicom_receipt_in_a_separate_workspace_gives_no_block(self):
         from shared.dicom_input import RECEIPT
@@ -1136,6 +1180,77 @@ class AlsoRunsNoteTest(TempCase):
         refresh_compact_algorithms(widget)
         self.assertEqual((widget._alsoRunsLabel.text, widget._alsoRunsLabel.visible),
                          ("Also runs automatically: DTI (needed by Free Water)", True))
+
+
+class RunClosureTest(TempCase):
+    """R15 / R21: the environment check, the family summary and the setup plan use the request that Run sends."""
+
+    build_widget = RunRequestTest.build_widget
+
+    def real_widget(self, stages="dti,dki"):
+        """Data that cannot run DKI (two b-shells) with the real ``_environment_check_kwargs`` and signature."""
+        widget = self.build_widget(write_subject(self.root / "s2", THREE_GROUPS), stages)
+        self.assertIn("dki", availability.current_data_blocks(widget))
+        for name in ("_environment_check_kwargs", "_environment_check_signature", "_provided_tractography"):
+            delattr(widget, name)
+        widget._effective_output_root_text = lambda text="": text
+        widget._batch_mask_state = lambda *a: (0, False)
+        return widget
+
+    def kwargs_of(self, widget):
+        mw = widget._mw
+        with mock.patch.object(mw, "inspect_input_directory", return_value={}):
+            return widget._environment_check_kwargs()
+
+    def test_r15_environment_check_kwargs_follow_the_data_filtered_request(self):
+        widget = self.real_widget()
+        self.assertIn("microstructure_dki", widget._selected_closure().targets)  # the stored selection keeps DKI
+        kwargs = self.kwargs_of(widget)
+        self.assertFalse(kwargs["microstructure_run_dki"])
+        self.assertNotIn("microstructure_dki", kwargs["targets"])
+        self.assertIn("microstructure", kwargs["targets"])
+
+    def test_r15_run_and_start_check_build_the_same_signature(self):
+        """The Run click and ``start_environment_check`` (no arguments) must agree, or the cached check never matches."""
+        widget = self.real_widget()
+        mw = widget._mw
+        with mock.patch.object(mw, "inspect_input_directory", return_value={}):
+            from_start = widget._environment_check_signature(widget._environment_check_kwargs())
+            from_run = widget._environment_check_signature(widget._environment_check_kwargs(
+                subject_root_text=widget._parameterNode.inputDirectory, output_root_text="", external_paths={}))
+        self.assertEqual(from_start, from_run)
+        self.assertNotIn("microstructure_dki", dict(from_run)["targets"])
+
+    def test_r21_summary_tooltip_and_setup_plan_use_the_filtered_closure(self):
+        widget = self.real_widget()
+        widget._selectedProductsSummaryLabel = NoteLabel()
+        widget._alsoRunsLabel = NoteLabel()
+        button = SimpleNamespace(toolTip="", setToolTip=lambda text: setattr(button, "toolTip", text))
+        widget.ui = SimpleNamespace(runSelectedButton=button)
+        widget._refresh_selected_products_summary()
+        self.assertIn("microstructure", widget._selectedProductsSummaryLabel.text)
+        self.assertNotIn("microstructure_dki", widget._selectedProductsSummaryLabel.text)
+        self.assertNotIn("microstructure_dki", button.toolTip)
+        self.assertNotIn("microstructure_dki", widget._run_closure().targets)
+
+    def test_r21_setup_plan_closure_is_the_run_closure(self):
+        import shared.ui_selected_setup as ui
+
+        widget = self.real_widget()
+        owner = mock.Mock()
+        owner._selected_closure.return_value = widget._selected_closure()
+        owner._run_closure.return_value = widget._data_filtered_closure(widget._data_filtered_run(False)[0])
+        owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
+        owner._environment_dependency_path_kwargs.return_value = {}
+        owner._closure_notice_text.return_value = ""
+        manager = mock.Mock()
+        manager.isExtensionInstalled.return_value = False
+        fake_slicer = SimpleNamespace(app=SimpleNamespace(extensionsManagerModel=lambda: manager),
+                                      modules=SimpleNamespace())
+        report = SimpleNamespace(statuses=(), targets=("validation", "microstructure"), blocker_count=0)
+        with mock.patch.dict("sys.modules", {"slicer": fake_slicer}):
+            plan = ui.selected_setup_plan(owner, report)
+        self.assertEqual(plan["closure_targets"], ["validation", "microstructure"])
 
 
 if __name__ == "__main__":

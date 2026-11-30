@@ -131,6 +131,58 @@ class TC7bCustomModelRootTest(unittest.TestCase):
         self.assertEqual(same["segmentation"]["files"], {"seg/w.pt": digest})
         self.assertEqual(other["segmentation"]["version"], "unknown")
 
+    def test_r119_an_empty_configured_folder_records_the_matching_bundled_root(self):
+        """R119: the resolver falls back to a bundled root; the record names that root and the catalog version."""
+        from shared import run_record
+
+        import hashlib
+        data = b"weights"
+        digest = hashlib.sha256(data).hexdigest()
+        catalog = {"manifest": "m.json", "version": "9", "records": {"seg/w.pt": {"sha256": digest}},
+                   "profiles": {"segmentation": {"required_paths": ["seg/w.pt"]}}, "upstream_commit": None}
+        with tempfile.TemporaryDirectory() as tmp:
+            configured, bundled, bad = Path(tmp) / "empty", Path(tmp) / "bundled", Path(tmp) / "bad"
+            configured.mkdir()
+            for root, content in ((bundled, data), (bad, b"other")):
+                (root / "seg").mkdir(parents=True)
+                (root / "seg" / "w.pt").write_bytes(content)
+            manifest = dict(self.manifest, model_assets_dir=str(configured))
+            with patch.object(run_record, "_load_asset_manifests", return_value=[dict(catalog, path="m.json")]), \
+                    patch("shared.model_assets._sha256_cache", return_value={}), \
+                    patch("shared.model_assets._persist_sha256_cache"):
+                with patch("shared.model_assets.bundled_model_asset_roots", return_value=(bad, bundled)):
+                    found = run_record.asset_versions(manifest)
+                with patch("shared.model_assets.bundled_model_asset_roots", return_value=(bad,)):
+                    missing = run_record.asset_versions(manifest)
+        self.assertEqual(found["segmentation"]["version"], "9")
+        self.assertEqual(found["segmentation"]["folder"], bundled.as_posix())
+        self.assertEqual(found["segmentation"]["files"], {"seg/w.pt": digest})
+        self.assertEqual(missing["segmentation"]["version"], "unknown")
+        self.assertEqual(missing["segmentation"]["folder"], configured.as_posix())
+
+    def test_r119_a_complete_configured_folder_with_other_hashes_stays_unknown(self):
+        """R119: the resolver uses an existing configured file as-is, so no bundled root is named for it."""
+        from shared import run_record
+
+        import hashlib
+        data = b"weights"
+        digest = hashlib.sha256(data).hexdigest()
+        catalog = {"manifest": "m.json", "version": "9", "records": {"seg/w.pt": {"sha256": digest}},
+                   "profiles": {"segmentation": {"required_paths": ["seg/w.pt"]}}, "upstream_commit": None}
+        with tempfile.TemporaryDirectory() as tmp:
+            configured, bundled = Path(tmp) / "custom", Path(tmp) / "bundled"
+            for root, content in ((configured, b"my own finetuned weights"), (bundled, data)):
+                (root / "seg").mkdir(parents=True)
+                (root / "seg" / "w.pt").write_bytes(content)
+            manifest = dict(self.manifest, model_assets_dir=str(configured))
+            with patch.object(run_record, "_load_asset_manifests", return_value=[dict(catalog, path="m.json")]), \
+                    patch("shared.model_assets._sha256_cache", return_value={}), \
+                    patch("shared.model_assets._persist_sha256_cache"), \
+                    patch("shared.model_assets.bundled_model_asset_roots", return_value=(bundled,)):
+                result = run_record.asset_versions(manifest)
+        self.assertEqual(result["segmentation"]["version"], "unknown")
+        self.assertEqual(result["segmentation"]["folder"], configured.as_posix())
+
     def test_t_c7b_the_orchestrator_manifest_records_the_model_folder(self):
         """B2: behaviour, not source text. A planned run writes the model folder into its manifest."""
         from shared import ProductOrchestratorConfig, run_subject_products

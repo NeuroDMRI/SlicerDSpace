@@ -137,6 +137,15 @@ def native_arm64_argv(argv: Iterable[Any], env: Optional[Mapping[str, str]] = No
         return command
 
 
+def arm64_failure_hint(argv: Iterable[Any]) -> str:
+    """Sentence for a failure message of a child that ran as ``arch -arm64``; empty for any other argv."""
+    command = [str(part) for part in (argv or ())]
+    if len(command) >= 2 and command[0] == _ARCH and command[1] == "-arm64":
+        return (" The command ran natively as arm64 through /usr/bin/arch; if that is the cause, set "
+                + ARM64_EXEC_DISABLE_ENV + "=1 to run it without the arch -arm64 prefix.")
+    return ""
+
+
 def interpreter_path(path: Path | str) -> Path:
     """Absolute, normalized interpreter path that keeps a virtualenv's ``bin/python`` symlink."""
     # C6: abspath removes ``..`` like ``sys.executable`` does; it does not follow symlinks.

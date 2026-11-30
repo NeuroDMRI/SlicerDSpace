@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Optional
 from shared.external_process import (
     managed_tool_environment,
+    arm64_failure_hint,
     native_arm64_argv,
     resolve_external_command,
     subprocess_no_window_kwargs,
@@ -252,8 +253,9 @@ def _run_mrtrix(
     if effective_bin is None and command and Path(command[0]).is_file():
         effective_bin = Path(command[0]).resolve().parent
     command_env = managed_tool_environment(mrtrix_bin_dir=effective_bin)
+    exec_command = native_arm64_argv(command, command_env)  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
     completed = subprocess.run(
-        native_arm64_argv(command, command_env),  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
+        exec_command,
         capture_output=True,
         env=command_env,
         **subprocess_no_window_kwargs(**text_subprocess_kwargs()),
@@ -265,7 +267,8 @@ def _run_mrtrix(
         "stderr": (completed.stderr or "")[-4000:],
     }
     if completed.returncode != 0:
-        raise RuntimeError(f"ACT prep command failed ({completed.returncode}): {' '.join(command)}\n{record['stderr']}")
+        raise RuntimeError(f"ACT prep command failed ({completed.returncode}): {' '.join(command)}\n{record['stderr']}"
+                           + arm64_failure_hint(exec_command))
     return record
 
 

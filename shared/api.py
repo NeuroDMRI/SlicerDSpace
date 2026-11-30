@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from shared.environment import (EnvironmentDoctorConfig, blocked_target_reasons, run_environment_doctor,
-                                run_needs_brain_mask, summarize_environment_doctor, write_environment_report)
+                                input_is_nrrd, run_needs_brain_mask, summarize_environment_doctor, write_environment_report)
 from shared.io_layout import subject_layout
 from shared.orchestrator import ProductOrchestratorConfig, _normalize_targets, _with_closure, run_subject_products
 
@@ -27,6 +27,7 @@ def environment_for_products(config: ProductOrchestratorConfig) -> EnvironmentDo
         python_executable=Path(sys.executable),
         python_path_entries=tuple(Path(path).expanduser().resolve() for path in sys.path if path and Path(path).exists()),
         check_slicer_cli_modules=True,
+        input_is_nrrd=input_is_nrrd(config.subject_root, config.subject_id),
         brain_mask_required=run_needs_brain_mask(config.subject_root, targets=targets,
             subject_id=config.subject_id, output_root=config.output_root,
             brain_mask_backend=config.brain_mask_backend,

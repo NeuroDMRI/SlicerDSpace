@@ -911,6 +911,15 @@ def _reused_color_node(slicer, identity, stamp):
                  and item.GetAttribute(PREFIX + 'LUTSourceStamp') == stamp), None)
 
 
+def _drop_replaced_color_nodes(slicer, identity, current):
+    """R46: after a regenerated table loads, remove the nodes of the old stamp that no display node shows."""
+    shown = {display.GetColorNodeID() for display in slicer.util.getNodesByClass('vtkMRMLDisplayNode')}
+    for item in list(slicer.util.getNodesByClass('vtkMRMLColorTableNode')):
+        if (item is not current and item.GetAttribute(PREFIX + 'LUTSourcePath') == identity
+                and item.GetID() not in shown):
+            slicer.mrmlScene.RemoveNode(item)
+
+
 def tissue_color_node(slicer):
     """DDSeg tissue names and colours (segmentation_review.TISSUES) as one shared colour table."""
     from shared.segmentation_review import TISSUES
@@ -950,6 +959,7 @@ def parcellation_color_node(slicer, candidate):
             if color is not None:
                 color.SetAttribute(PREFIX + 'LUTSourcePath', identity)
                 color.SetAttribute(PREFIX + 'LUTSourceStamp', stamp)
+                _drop_replaced_color_nodes(slicer, identity, color)
         if color is not None:
             return color
     return freesurfer_color_node(slicer)

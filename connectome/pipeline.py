@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from shared import default_task_output_dir_for_dependency
-from shared.external_process import native_arm64_argv, startup_environment, resolve_external_command, subprocess_no_window_kwargs
+from shared.external_process import arm64_failure_hint, native_arm64_argv, startup_environment, resolve_external_command, subprocess_no_window_kwargs
 
 
 SUPPORTED_TRACTOGRAPHY_EXTENSIONS = {".trk", ".tck", ".vtk", ".vtp"}
@@ -1763,6 +1763,8 @@ def run_connectome(config: ConnectomeConfig, *, log: Optional[Callable[[str], No
                 return_code = 0
         except Exception as exc:
             execution_error = str(exc)
+            if isinstance(exc, subprocess.CalledProcessError) and isinstance(exc.cmd, (list, tuple)):
+                execution_error += arm64_failure_hint(exc.cmd)
             return_code = 1
         finally:
             if execution_error is None:

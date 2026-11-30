@@ -1965,7 +1965,7 @@ def run_ukf(
                     else:
                         log("[UKF] Running official UKFTractography")
                 with log_path.open("wb") as stream:
-                    from shared.external_process import native_arm64_argv, subprocess_no_window_kwargs
+                    from shared.external_process import arm64_failure_hint, native_arm64_argv, subprocess_no_window_kwargs
 
                     stage_env = converter_env if index == 0 else env
                     exec_cmd = native_arm64_argv(cmd, stage_env)
@@ -1974,7 +1974,7 @@ def run_ukf(
                                                **subprocess_no_window_kwargs())
                     try:
                         if process.wait():
-                            raise RuntimeError("UKF stage failed; see " + str(log_path))
+                            raise RuntimeError("UKF stage failed; see " + str(log_path) + arm64_failure_hint(exec_cmd))
                     finally:
                         if process.poll() is None:
                             process.terminate()

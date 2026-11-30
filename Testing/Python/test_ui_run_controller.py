@@ -49,6 +49,15 @@ from shared.ui_run_controller import (
 )
 
 
+
+def _write_batch_subject(folder: Path) -> None:
+    """A subject root with ``input/{data.nii.gz,bvals,bvecs}``."""
+    data = folder / "input"
+    data.mkdir(parents=True, exist_ok=True)
+    for name in ("data.nii.gz", "bvals", "bvecs"):
+        (data / name).touch()
+
+
 class UIRunControllerTest(unittest.TestCase):
     def test_run_name_helpers_keep_neutral_default_and_legacy_detection(self) -> None:
         self.assertEqual(default_run_name_for_backend("csd_act"), "Test1")
@@ -387,6 +396,7 @@ class UIRunControllerTest(unittest.TestCase):
         self.assertEqual(error, "Batch root is required in Batch mode.")
 
         with tempfile.TemporaryDirectory() as tmp:
+            _write_batch_subject(Path(tmp) / "sub-01")
             options, error = validate_batch_run_options(
                 "",
                 fallback_subject_root_text=tmp,
@@ -398,6 +408,35 @@ class UIRunControllerTest(unittest.TestCase):
         self.assertIsNotNone(options)
         self.assertEqual(options.batch_size, 1)
         self.assertEqual(options.arrange_inputs, "none")
+
+    def test_r99_a_batch_folder_without_a_runnable_subject_gives_an_error_with_the_skip_reasons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_batch_subject(root)  # the data sits in the Batch Folder itself
+            (root / "empty").mkdir()
+            options, error = validate_batch_run_options(
+                str(root), fallback_subject_root_text="", batch_size=1, arrange_inputs="none")
+        self.assertIsNone(options)
+        self.assertIn(f"No subject found in {root}", error)
+        self.assertIn("empty: no input in this subfolder; the input found is the Batch Folder itself", error)
+
+    def test_r99_a_batch_folder_with_one_valid_subject_has_no_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_batch_subject(Path(tmp) / "sub-01")
+            (Path(tmp) / "empty").mkdir()
+            options, error = validate_batch_run_options(
+                tmp, fallback_subject_root_text="", batch_size=2, arrange_inputs="none")
+        self.assertEqual(error, "")
+        self.assertEqual(options.batch_size, 2)
+
+    def test_r99_an_arrange_mode_leaves_the_subject_check_to_the_batch_run(self) -> None:
+        """Arranging writes the input folder; this check never does, so it cannot judge those folders."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "raw").mkdir()
+            options, error = validate_batch_run_options(
+                tmp, fallback_subject_root_text="", batch_size=1, arrange_inputs="copy")
+        self.assertEqual(error, "")
+        self.assertIsNotNone(options)
 
     def test_plan_blocker_helpers_extract_environment_subset(self) -> None:
         @dataclass

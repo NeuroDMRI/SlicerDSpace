@@ -124,6 +124,12 @@ def _describe_dir(path: str) -> str:
     if source and ((len(parts) == 3 and parts[0] == "04_bundles" and "/".join(parts[:2]) in DIR_NOTES)
                    or (len(parts) == 2 and parts[0] == "05_connectome")):
         return f"基于 {source} 追踪结果的输出子目录"
+    # R103: QC texts per tracking source: 06_qc/05_connectome/<source>/ and 06_qc/04_bundles/<product>/.
+    if len(parts) == 3 and parts[0] == "06_qc":
+        if parts[1] == "05_connectome" and source:
+            return f"基于 {source} 追踪结果的连接组 QC TXT 摘要"
+        if parts[1] == "04_bundles" and "04_bundles/" + parts[2] in DIR_NOTES:
+            return f"{DIR_NOTES['04_bundles/' + parts[2]]}的 QC TXT 摘要 (每个追踪来源一个文件)"
     if "/regions_" in path:
         return "从 annotation 拆分出的 atlas region label 目录"
     if path.endswith("/100307-release-candidate"):

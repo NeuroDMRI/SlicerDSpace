@@ -7052,13 +7052,17 @@ def _run_subject_products_locked(
                                  else bundle_publish_backend)
 
     def wma_publish_source() -> str:
-        """``supplied`` unless WMA reads this run's own tractogram (a user file or a discovered older file)."""
+        """``supplied`` unless WMA reads this run's own tractogram or a discovered older UKF file."""
 
         if config.wma_input_tractography is not None:
             return SUPPLIED_BUNDLE_SOURCE
         if wma_input_tractography is None or any(_same_file_path(wma_input_tractography, own)
                                                  for own in (tractogram, current_vtk)):
             return bundle_publish_backend
+        # R59: an older UKF tractogram found by name (tractography skipped) is still UKF, not a user file.
+        found = Path(wma_input_tractography)
+        if "ukf" in found.stem.lower() or found.parent.name.lower() == "ukf":
+            return "ukf"
         return SUPPLIED_BUNDLE_SOURCE
 
     if "bundles" in run_targets:

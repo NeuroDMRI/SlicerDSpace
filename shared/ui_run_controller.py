@@ -126,8 +126,14 @@ def validate_batch_run_options(
     fallback_subject_root_text: str,
     batch_size: int,
     arrange_inputs: str,
+    output_root_text: str = "",
 ) -> tuple[BatchRunOptions | None, str]:
-    """Validate and normalize batch-run options."""
+    """Validate and normalize batch-run options.
+
+    R99: with no arrange mode, the batch script's own discovery must find a subject, else the error says why each
+    folder was skipped (the batch run would exit with no subject). An arrange mode writes the input folders, which
+    this check never does, so the batch run judges those.
+    """
 
     root_text = ((batch_root_text or "").strip() or (fallback_subject_root_text or "").strip())
     if not root_text:
@@ -135,6 +141,13 @@ def validate_batch_run_options(
     batch_root = Path(root_text).expanduser()
     if not batch_root.is_dir():
         return None, f"Batch root does not exist:\n{batch_root}"
+    arrange = (arrange_inputs or "none").strip() or "none"
+    if arrange == "none":
+        skipped = _skipped_when_no_batch_subject(batch_root, output_root_text)
+        if skipped is not None:
+            lines = [f"No subject found in {batch_root}"]
+            lines += [f"{item['subject_id']}: {item['reason']}" for item in skipped]
+            return None, "\n".join(lines)
     return (
         BatchRunOptions(
             batch_root=batch_root,
@@ -143,6 +156,30 @@ def validate_batch_run_options(
         ),
         "",
     )
+
+
+def _skipped_when_no_batch_subject(batch_root: Path, output_root_text: str):
+    """The skipped items of the batch discovery when it finds no subject, else ``None`` (also when it cannot run)."""
+    try:
+        import importlib.util
+
+        module = sys.modules.get("_sdds_batch_discovery")  # the module that the widget's batch mask check loads
+        if module is None:
+            script = Path(__file__).resolve().parents[1] / "scripts" / "run_batch_pipeline.py"
+            spec = importlib.util.spec_from_file_location("_sdds_batch_discovery", script)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["_sdds_batch_discovery"] = module  # dataclasses look their module up here
+            try:
+                spec.loader.exec_module(module)
+            except BaseException:
+                sys.modules.pop("_sdds_batch_discovery", None)
+                raise
+        subjects, skipped = module.discover_subjects(
+            batch_root, arrange_inputs="none",
+            output_root=Path(output_root_text).expanduser() if (output_root_text or "").strip() else None)
+    except Exception:
+        return None
+    return None if subjects else skipped
 
 
 def is_auto_generated_run_name(run_name: str) -> bool:

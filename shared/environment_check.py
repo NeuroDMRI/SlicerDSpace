@@ -3,7 +3,8 @@
 from dataclasses import fields
 from pathlib import Path
 
-from shared.environment import DependencyStatus, EnvironmentDoctorConfig, EnvironmentDoctorResult, TargetEnvironmentStatus
+from shared.environment import (DependencyStatus, EnvironmentDoctorConfig, EnvironmentDoctorResult,
+                                TargetEnvironmentStatus, input_is_nrrd)
 
 PATH_FIELDS = {'repo_root', 'output_dir', 'python_executable', 'conda_executable', 'pnl_mask_python',
                'pnl_mask_script', 'pnl_mask_model_dir', 'pnl_mask_ants_bin_dir',
@@ -20,6 +21,7 @@ def check_config(options, *, repo_root, output_dir, loaded_modules):
     values = {key: value for key, value in options.items() if key in known}
     for name in ('free_water', 'noddi', 'dki'):
         values['run_' + name] = bool(options.get('microstructure_run_' + name, False))
+    values['input_is_nrrd'] = input_is_nrrd(options.get('subject_root'), options.get('subject_id') or '')
     values.update(repo_root=str(repo_root), output_dir=str(output_dir), loaded_slicer_modules=list(loaded_modules))
     return values
 

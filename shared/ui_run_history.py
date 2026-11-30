@@ -1569,6 +1569,18 @@ def _result_subgroup(family: str, product: str) -> Optional[str]:
     return _SUBGROUP_ALIASES.get((family, rest), rest)
 
 
+def _result_leaf_label(path: str) -> str:
+    """File name of a Results row; a per-source QC text keeps its source folder (R103: ``ukf/streamline_count.txt``
+    and ``query_bundle_extraction/ukf.txt``) so two tracking variants stay apart."""
+
+    parts = Path(path).parts
+    if "06_qc" in parts:
+        tail = parts[parts.index("06_qc") + 1:]
+        if len(tail) == 3 and tail[0] in {"04_bundles", "05_connectome"}:
+            return "/".join(tail[1:])
+    return Path(path).name
+
+
 def _family_caption(family: Any, zh: bool) -> str:
     return RESULT_FAMILY_TITLES.get(family, (family, family))[int(zh)]
 
@@ -3770,7 +3782,7 @@ def _populate_manifest_output_items(
                     target.setData(0, _user_role(qt, ROLE_QC_MARK), mark)
                     sub_marked = True
             for path, visual in paths.items():
-                item = qt.QTreeWidgetItem(target, [Path(path).name, "○" if visual else "↗"])
+                item = qt.QTreeWidgetItem(target, [_result_leaf_label(path), "○" if visual else "↗"])
                 item.setData(0, role_path, path)
                 if path in seg_paths:
                     item.setData(0, _user_role(qt, ROLE_KIND), "segmentation")
@@ -4065,15 +4077,22 @@ def on_run_selection_changed(owner: Any, *, from_refresh: bool = False) -> None:
         details.setText(run_record_brief(record) + (f"\n{notes}" if notes else ""))
         details.setToolTip(run_record_details(record))
     if live:
-        if not record.is_batch:
+        # R24: a refresh has just built the subject's tree (``refresh_run_history``); do not fill it again.
+        if not record.is_batch and not from_refresh:
             _show_output_files(owner, manifest)
         # Keep showing the live run's stage table while it executes.
         return
     owner._tableShowsLiveRun = False
-    show_record(owner, record, manifest)
+    show_record(owner, record, manifest, tree_current=from_refresh)
 
 
-def show_record(owner: Any, record: RunRecord, manifest: dict[str, Any]) -> None:
+def show_record(owner: Any, record: RunRecord, manifest: dict[str, Any], *, tree_current: bool = False) -> None:
+    """Show a run's table, summary and scene actions.
+
+    ``tree_current`` (R24): the Results tree was just rebuilt from the same records (``refresh_run_history``), so the
+    subject is not filled a second time.
+    """
+
     from shared.result_scene import recorded_qc_summary, review_state_text
     from shared.ui_run_controller import rows_from_batch_manifest, rows_from_single_subject_manifest
 
@@ -4096,7 +4115,7 @@ def show_record(owner: Any, record: RunRecord, manifest: dict[str, Any]) -> None
     rows, counts = rows_from_single_subject_manifest(manifest)
     owner._set_run_status_table_rows(rows)
     owner._latestResultManifestPath = record.manifest_path
-    if getattr(owner, "_selectingTreeItem", False):
+    if getattr(owner, "_selectingTreeItem", False) or tree_current:
         _refresh_output_visibility(owner)
     else:
         _show_output_files(owner, manifest)

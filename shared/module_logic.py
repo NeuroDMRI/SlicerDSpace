@@ -359,6 +359,8 @@ class SharedLogicMixin:
             report_dir = output_root.expanduser().resolve() / "00_run_metadata" / "environment"
         else:
             report_dir = Path(str(slicer.app.temporaryPath)) / "SlicerDSpace" / "00_run_metadata" / "environment"
+        from shared.environment import input_is_nrrd
+
         result = run_environment_doctor(
             EnvironmentDoctorConfig(
                 targets=targets,
@@ -371,6 +373,7 @@ class SharedLogicMixin:
                 python_environment=python_environment,
                 conda_executable=conda_executable,
                 model_assets_dir=model_assets_dir,
+                input_is_nrrd=input_is_nrrd(subject_root),  # R85
                 brain_mask_backend=brain_mask_backend,
                 brain_mask_device=brain_mask_device,
                 brain_mask_required=brain_mask_required,
@@ -477,6 +480,8 @@ class SharedLogicMixin:
         else:
             report_dir = Path(str(slicer.app.temporaryPath)) / "SlicerDSpace" / "00_run_metadata" / "environment"
 
+        from shared.environment import input_is_nrrd
+
         result = run_environment_doctor(
             EnvironmentDoctorConfig(
                 targets=targets,
@@ -489,6 +494,7 @@ class SharedLogicMixin:
                 python_environment=python_environment,
                 conda_executable=conda_executable,
                 model_assets_dir=model_assets_dir,
+                input_is_nrrd=input_is_nrrd(subject_root),  # R85
                 brain_mask_backend=brain_mask_backend,
                 brain_mask_device=brain_mask_device,
                 brain_mask_required=brain_mask_required,

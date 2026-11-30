@@ -37,6 +37,47 @@ class SubjectReportingTest(unittest.TestCase):
         self.assertIn("UKF", _describe_dir("04_bundles/query_bundle_extraction/ukf"))
         self.assertEqual(_describe_dir("04_bundles/query_bundle_extraction"), DIR_NOTES["04_bundles/query_bundle_extraction"])
 
+    def test_r105_key_outputs_list_one_connectome_row_per_tracking_source(self) -> None:
+        """R105: with 05_connectome/csd_act/ and 05_connectome/ukf/ the report lists both sources, not the first."""
+        from shared.output_tree_report import _describe_dir
+        from shared.reporting import _collect_key_outputs
+
+        files = [{"path": f"05_connectome/{src}/100307_{name}.csv"}
+                 for src in ("csd_act", "ukf") for name in ("streamline_count", "sift2_weighted")]
+        outputs = _collect_key_outputs({}, {"output_root": "", "files": files})
+        by_path = {item["path"]: item["label"] for item in outputs}
+        for src in ("csd_act", "ukf"):
+            self.assertIn(f"05_connectome/{src}/100307_streamline_count.csv", by_path)
+            self.assertIn(f"05_connectome/{src}/100307_sift2_weighted.csv", by_path)
+            self.assertNotEqual(_describe_dir(f"05_connectome/{src}"), "输出子目录")
+        self.assertEqual(len(set(by_path.values())), len(by_path), by_path)
+
+    def test_r105_a_legacy_flat_connectome_file_does_not_hide_the_source_rows(self) -> None:
+        """R105: a flat 05_connectome/<id>_streamline_count.csv from an old run is listed, and both sources follow."""
+        from shared.reporting import _collect_key_outputs
+
+        files = [{"path": "05_connectome/100307_streamline_count.csv"}]
+        files += [{"path": f"05_connectome/{src}/100307_streamline_count.csv"} for src in ("csd_act", "ukf")]
+        outputs = _collect_key_outputs({}, {"output_root": "", "files": files})
+        by_path = {item["path"]: item["label"] for item in outputs}
+        self.assertIn("05_connectome/100307_streamline_count.csv", by_path)
+        for src in ("csd_act", "ukf"):
+            self.assertEqual(by_path.get(f"05_connectome/{src}/100307_streamline_count.csv"),
+                             f"Streamline-count connectome ({src})")
+
+    def test_r103_qc_source_folders_have_a_note_and_a_results_label(self) -> None:
+        """R103: the per-source QC folders get a specific note and the Results row keeps the source folder."""
+        from shared.output_tree_report import _describe_dir
+        from shared.ui_run_history import _result_leaf_label
+
+        generic = _describe_dir("06_qc/05_connectome/some_other_folder")
+        self.assertEqual(generic, "输出子目录")
+        self.assertIn("UKF", _describe_dir("06_qc/05_connectome/ukf"))
+        self.assertNotEqual(_describe_dir("06_qc/04_bundles/fiber_clustering"), generic)
+        self.assertEqual(_result_leaf_label("/o/06_qc/05_connectome/ukf/streamline_count.txt"), "ukf/streamline_count.txt")
+        self.assertEqual(_result_leaf_label("/o/06_qc/04_bundles/fiber_clustering/csd_act.txt"), "fiber_clustering/csd_act.txt")
+        self.assertEqual(_result_leaf_label("/o/06_qc/02_microstructure/diffusion_tensor.txt"), "diffusion_tensor.txt")
+
     def test_write_subject_reports_from_manifest(self) -> None:
         from shared import subject_layout, write_subject_reports
 

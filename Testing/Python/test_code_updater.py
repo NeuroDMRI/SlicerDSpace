@@ -253,6 +253,57 @@ class CodeUpdaterTests(unittest.TestCase):
             self.assertEqual(res2["status"], "applied")
             self.assertEqual(compute_code_tree_sha256(old2)[0], new_sha)
 
+    def test_r98_results_name_the_manifest_and_overlay_url_that_answered(self) -> None:
+        from shared.code_updater import (
+            RUNTIME_ABI_VERSION, compute_code_tree_sha256, download_and_apply_code_overlay,
+            download_and_apply_updates,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            old_root = _copy_minimal_install(tmp / "installed")
+            new_tree = _copy_minimal_install(tmp / "new_src", extra_files={"SlicerDSpace.py": b"# entry v2\n"})
+            new_sha, new_files = compute_code_tree_sha256(new_tree)
+            overlay_tgz = tmp / "server" / "SlicerDSpace-v0.1.2-CodeOverlay.tar.gz"
+            size_bytes, tar_sha = _build_tar_gz(overlay_tgz, {rel: (new_tree / rel).read_bytes() for rel in new_files})
+            base = "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v0.1.2/"
+            manifest = {
+                "schema_version": 1, "version": "0.1.2", "release_tag": "v0.1.2",
+                "runtime_abi_version": RUNTIME_ABI_VERSION, "git_commit": "1234567890abcdef",
+                "overlay": {"filename": overlay_tgz.name, "url": base + overlay_tgz.name,
+                            "sha256": tar_sha, "size_bytes": size_bytes},
+                "code_sha256": new_sha,
+            }
+            served: list[str] = []
+
+            def urlopen_fn(request, timeout=None):
+                url = request.full_url
+                if url.startswith("https://github.com/"):  # the first candidate of each URL is down
+                    raise OSError("connection refused")
+                served.append(url)
+                body = json.dumps(manifest).encode() if url.endswith("update_manifest.json") else overlay_tgz.read_bytes()
+                return io.BytesIO(body)
+
+            manifest_url = base + "update_manifest.json"
+            res = download_and_apply_code_overlay(module_root=old_root, manifest_url=manifest_url, urlopen_fn=urlopen_fn)
+            self.assertEqual(res["status"], "applied")
+            second_manifest = [u for u in served if u.endswith("update_manifest.json")][0]
+            second_overlay = [u for u in served if u.endswith(".tar.gz")][0]
+            self.assertNotEqual(second_manifest, manifest_url)
+            self.assertEqual(res.get("manifest_url_used"), second_manifest)
+            self.assertEqual(res.get("overlay_url_used"), second_overlay)
+
+            again = download_and_apply_code_overlay(module_root=old_root, manifest_url=manifest_url, urlopen_fn=urlopen_fn)
+            self.assertEqual(again["status"], "up_to_date")
+            self.assertEqual(again.get("manifest_url_used"), second_manifest)
+
+            old2 = _copy_minimal_install(tmp / "installed2")
+            unified = download_and_apply_updates(module_root=old2, manifest_url=manifest_url, urlopen_fn=urlopen_fn,
+                                                 components_only=False)
+            self.assertEqual(unified["status"], "applied")
+            self.assertEqual(unified.get("manifest_url_used"), second_manifest)
+            self.assertEqual(unified.get("overlay_url_used"), second_overlay)
+
     def test_cli_worker_check_apply_and_error_json(self) -> None:
         from shared.code_updater import RUNTIME_ABI_VERSION, compute_code_tree_sha256
 

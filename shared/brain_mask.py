@@ -572,6 +572,20 @@ def _brain_mask_signature_matches(recorded: object, expected: object) -> bool:
     return True
 
 
+def _same_mask_voxels(first: Path, second: Path) -> bool:
+    """R92: True when two NIfTI files hold equal decoded voxels, stored dtype, shape and affine."""
+    import nibabel as nib
+    import numpy as np
+
+    try:
+        a, b = nib.load(str(first)), nib.load(str(second))
+        return (a.shape == b.shape and a.get_data_dtype() == b.get_data_dtype()
+                and np.array_equal(a.affine, b.affine)
+                and np.array_equal(np.asanyarray(a.dataobj), np.asanyarray(b.dataobj)))
+    except Exception:
+        return False
+
+
 @scheduled_stage('brain_mask', gpu=True)
 def generate_brain_mask(dwi_path: Path, bval_path: Path, bvec_path: Path, output_mask_path: Path,
                         *, config: BrainMaskConfig | None = None, force: bool = False,
@@ -698,9 +712,14 @@ def generate_brain_mask(dwi_path: Path, bval_path: Path, bvec_path: Path, output
         staging_record = None
         try:
             shutil.copyfile(candidate, staged)
+            # R92: a regenerated mask with the same voxels, shape and affine keeps the published file, so the file
+            # hash (a downstream cache key) does not change with the gzip header.
+            keep_existing = output.is_file() and _same_mask_voxels(output, staged)
             manifest = {"kind": "generated_brain_mask", "version": 2, "status": "completed", "backend": config.backend,
                         "requested_backend": config.backend, "mask_path": str(output), "manifest_path": str(record_path),
-                        "signature": signature, "output": dict(_fingerprint(staged), path=str(output)), "b0_volumes": count,
+                        "signature": signature,
+                        "output": dict(_fingerprint(output if keep_existing else staged), path=str(output)),
+                        "b0_volumes": count,
                         "command": command, "stdout_tail": tail, "qc": qc,
                         "device_execution": device,
                         "phase_seconds": phase_seconds,
@@ -724,17 +743,20 @@ def generate_brain_mask(dwi_path: Path, bval_path: Path, bvec_path: Path, output
                 tmp.write("\n")
             backup = None
             try:
-                if output.exists():
+                if output.exists() and not keep_existing:
                     with tempfile.NamedTemporaryFile(prefix=".mask-backup-", dir=output.parent, delete=False) as tmp:
                         backup = Path(tmp.name)
                     shutil.copy2(output, backup)
-                os.replace(staged, output)
+                if not keep_existing:
+                    os.replace(staged, output)
                 try:
                     os.replace(staging_record, record_path)
                 except BaseException:
                     # Two files cannot be renamed atomically as a pair. Roll
                     # back the mask if publishing its provenance fails.
-                    if backup is not None:
+                    if keep_existing:
+                        pass
+                    elif backup is not None:
                         os.replace(backup, output)
                     else:
                         output.unlink(missing_ok=True)

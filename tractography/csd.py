@@ -24,6 +24,7 @@ from typing import Callable, Optional
 
 from shared.external_process import (
     find_pythonslicer,
+    arm64_failure_hint,
     managed_tool_environment,
     native_arm64_argv,
     resolve_external_command,
@@ -1219,7 +1220,7 @@ def run_csd_act(config: CSDActConfig, *, log: Optional[Callable[[str], None]] = 
                     phase.update(status='failed', error=validation_error)
         except subprocess.CalledProcessError as exc:
             return_code = exc.returncode
-            error = str(exc)
+            error = str(exc) + arm64_failure_hint(exc.cmd if isinstance(exc.cmd, (list, tuple)) else ())
         except Exception as exc:
             return_code = 1
             error = str(exc)

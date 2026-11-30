@@ -187,6 +187,24 @@ class ChooseSubjectTest(SubjectChoiceCase):
         prepare_inputs(replace(self.config(source), subject_root=choice.subject_root))
         self.assertIn("source_signatures", json.loads(manifest_path.read_text()))
 
+    def test_r27_a_detached_manifest_signed_from_a_temporary_header_still_matches_the_real_header(self) -> None:
+        header, raw = write_detached_nrrd(self.tmp / "n")
+        temporary = write_detached_nrrd(self.tmp / "tmp-copy")[0]
+        input_dir = self.out / "3167" / "input"
+        input_dir.mkdir(parents=True)
+        (input_dir / "data.nii.gz").write_bytes(b"old")
+        from shared.input_import import _path_signature
+
+        (input_dir / "input_import_manifest.json").write_text(json.dumps({
+            "status": "completed",
+            "source_signatures": {"dwi": _path_signature(temporary), "mask": None},
+            "plan": {"source": str(temporary), "source_kind": "nrrd",
+                     "detached_nrrd": {"header": str(header), "data": str(raw)}}}))
+        choice = self.choose(self.config(header, source_kind="nrrd"))
+        self.assertEqual((choice.subject_id, choice.decision), ("3167", "legacy_same_source"))
+        other_header, _ = write_detached_nrrd(self.tmp / "other")  # another header is another input
+        self.assertEqual(self.choose(self.config(other_header, source_kind="nrrd")).subject_id, "3167_2")
+
     def test_d3_2_base_2_used_by_other_data_gives_base_3_and_99_used_is_a_clear_error(self) -> None:
         a = self.config(write_nifti(self.tmp / "a"))
         self.import_into(a)
@@ -550,6 +568,88 @@ class JobChoiceTest(SubjectChoiceCase):
         self.assertEqual(receipt["plan"]["detached_nrrd"]["data"], str(data_b.resolve()))
         self.assertEqual(receipt["source_signatures"]["raw"]["path"], data_b.resolve().as_posix())
         self.assertFalse((self.out / "3167_2").exists())
+
+    def test_r29_a_plain_nhdr_import_signs_the_data_file_and_a_changed_data_file_converts_again(self) -> None:
+        from shared.prepare_inputs_cli import execute_request
+
+        header, raw = write_detached_nrrd(self.tmp / "n")
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert) as run:
+            execute_request(self.request("prepare", header, "nrrd"))
+            manifest_path = self.out / "3167" / "input" / "input_import_manifest.json"
+            self.assertEqual(json.loads(manifest_path.read_text())["source_signatures"]["raw"]["path"],
+                             raw.resolve().as_posix())
+            again = execute_request(self.request("prepare", header, "nrrd"))
+            self.assertTrue(again.get("reused"))
+            self.assertEqual(run.call_count, 1)
+            raw.write_bytes(b"\x07\x00" * 24)  # the header is untouched, the data file is edited
+            changed = execute_request(self.request("prepare", header, "nrrd"))
+            self.assertEqual(changed["subject_choice"]["subject_id"], "3167")
+            self.assertFalse(changed.get("reused", False))
+            self.assertEqual(run.call_count, 2)
+
+    def test_r29_a_manifest_without_the_raw_signature_is_reused_once_and_then_signs_it(self) -> None:
+        from shared.prepare_inputs_cli import execute_request
+
+        header, raw = write_detached_nrrd(self.tmp / "n")
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert) as run:
+            execute_request(self.request("prepare", header, "nrrd"))
+            manifest_path = self.out / "3167" / "input" / "input_import_manifest.json"
+            old = json.loads(manifest_path.read_text())
+            old["source_signatures"].pop("raw", None)
+            manifest_path.write_text(json.dumps(old))
+            reused = execute_request(self.request("prepare", header, "nrrd"))
+            self.assertTrue(reused.get("reused"))
+            self.assertEqual(run.call_count, 1)
+            self.assertIn("raw", json.loads(manifest_path.read_text())["source_signatures"])
+            raw.write_bytes(b"\x07\x00" * 24)
+            execute_request(self.request("prepare", header, "nrrd"))
+            self.assertEqual(run.call_count, 2)
+
+    def test_r29_fix_a_a_changed_data_file_converts_again_in_the_automatic_import(self) -> None:
+        from shared.convertible_input import prepare_convertible_root
+
+        header, raw = write_detached_nrrd(self.tmp / "n")
+        subject = header.parent
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert) as run:
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            self.assertEqual(run.call_count, 1)
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            self.assertEqual(run.call_count, 1)  # nothing changed: reused
+            raw.write_bytes(b"\x07\x00" * 24)  # the header is untouched, the data file is edited
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            self.assertEqual(run.call_count, 2)
+
+    def test_r29_fix_a_a_receipt_without_raw_is_reused_once_and_then_carries_it(self) -> None:
+        from shared.convertible_input import RECEIPT, convertible_receipt_is_current, prepare_convertible_root
+
+        header, raw = write_detached_nrrd(self.tmp / "n")
+        subject = header.parent
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert) as run:
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            receipt_path = subject / "input" / RECEIPT
+            old = json.loads(receipt_path.read_text())
+            old["signature"].pop("raw")
+            receipt_path.write_text(json.dumps(old))
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            self.assertEqual(run.call_count, 1)  # the old receipt is accepted once
+            self.assertEqual(json.loads(receipt_path.read_text())["signature"]["raw"]["path"], raw.resolve().as_posix())
+            raw.write_bytes(b"\x07\x00" * 24)
+            self.assertFalse(convertible_receipt_is_current(subject))
+            prepare_convertible_root(subject, "3167", dwiconvert=Path("/converter"))
+            self.assertEqual(run.call_count, 2)
+
+    def test_r30_an_output_folder_named_output_keeps_its_environment_reports_out_of_the_subject_data(self) -> None:
+        from shared.prepare_inputs_cli import execute_request
+
+        report = self.out / "3167" / "output" / "00_run_metadata" / "environment" / "environment_doctor.json"
+        report.parent.mkdir(parents=True)
+        report.write_text("{}")
+        request = self.request("prepare", write_nifti(self.tmp / "a"), "nifti")
+        request["subject_choice"]["output_dir"] = str(self.out / "3167" / "output")
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert):
+            result = execute_request(request)
+        self.assertEqual((result["subject_choice"]["subject_id"], result["subject_choice"]["decision"]),
+                         ("3167", "new"))
 
     def test_d3_1_fe3_a_reused_series_import_is_validated_and_an_invalid_one_drops_the_receipt(self) -> None:
         from shared.prepare_inputs_cli import execute_request

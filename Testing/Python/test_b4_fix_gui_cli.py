@@ -85,6 +85,7 @@ class U3BatchDoctorMaskTests(unittest.TestCase):
                 self._closure_tractography_backend_text = lambda: "dti_det"
                 self._microstructure_stage_flags = lambda: (False, False)
                 self._microstructure_dki_enabled = lambda: False
+                self._filtered_run_request = lambda: None
                 self._effective_output_root_text = lambda text="": text
 
         return Owner(), node

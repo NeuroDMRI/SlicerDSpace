@@ -334,6 +334,18 @@ def _folder_matches_catalog(folder: Path, files: dict, profile: Optional[str] = 
         return False
 
 
+def _matching_bundled_root(repo_root: Path, files: dict, profile: str) -> Optional[str]:
+    """R119: the first bundled model-asset root that holds every catalogued file of the profile, else None."""
+    try:
+        from shared.model_assets import bundled_model_asset_roots
+        for root in bundled_model_asset_roots(repo_root):
+            if _folder_matches_catalog(root, files, profile):
+                return root.as_posix()
+    except (OSError, ImportError):
+        pass
+    return None
+
+
 def asset_versions(manifest: dict, repo_root: Optional[Path] = None) -> dict:
     """Version and SHA-256 values that the asset manifests already store, per profile that the run used.
 
@@ -369,11 +381,18 @@ def asset_versions(manifest: dict, repo_root: Optional[Path] = None) -> dict:
                      for path in dict.fromkeys(paths_of(name, found, set()))}
             # T-C7b: a user-supplied model folder is not verified by the resolver. Take the catalog values
             # only when every catalogued file in that folder has the catalogued SHA-256; else record "unknown".
+            bundled_folder = None
             if custom_root is not None and not (
                     _default_root_matches_catalog(files, found["records"]) if default_root
                     else _folder_matches_catalog(custom_root, files, name)):
-                result[name] = {"manifest": None, "version": "unknown", "folder": folder, "files": {}}
-                break
+                # R119: the resolver falls back to a bundled root when the configured folder lacks the files. A
+                # bundled root that holds every catalogued file is the folder the run read.
+                # An existing configured file is used as-is, so only a folder that lacks a catalogued file falls back.
+                if any(not (custom_root / path).is_file() for path in files):
+                    bundled_folder = _matching_bundled_root(Path(repo_root) if repo_root else REPO_ROOT, files, name)
+                if bundled_folder is None:
+                    result[name] = {"manifest": None, "version": "unknown", "folder": folder, "files": {}}
+                    break
             # B3 (4): a custom PNL weights folder is not the catalog folder. Its files sit beside each other, so the
             # catalogued names are looked up there; a folder that does not match records "unknown", not the catalog hashes.
             pnl_dir = _custom_pnl_model_dir(manifest) if name == "pnl-cnn-weights" else None
@@ -383,6 +402,8 @@ def asset_versions(manifest: dict, repo_root: Optional[Path] = None) -> dict:
                 break
             entry = {"manifest": found["path"], "version": found["version"], "files": files,
                      "sha256_source": "asset manifest (stored value, not re-hashed at run time)"}
+            if bundled_folder is not None:
+                entry["folder"] = bundled_folder
             if found["upstream_commit"] and name.startswith("surface"):
                 entry["upstream_commit"] = found["upstream_commit"]
             result[name] = entry

@@ -677,6 +677,23 @@ class FixR5MemoTest(ArchivedTestBase):
         self.assertEqual(row.data(0, ROLE_MANIFEST), str(newer))
 
 
+class R24RefreshFillTest(ArchivedTestBase):
+    def test_r24_a_refresh_fills_the_selected_subject_once_and_the_tree_is_unchanged(self) -> None:
+        current = make_manifest(self.root, "sub1", "Test1", "2026-11-10T10:00:00Z", [("qc.summary", "/x/q.txt")])
+        archive_manifest(self.root, "sub1", "Test1", "20261102T000000000000Z", "2026-11-02T10:00:00Z",
+                         [("tractography.ukf", "/x/ukf02.vtk")])
+        real_fill = ui_run_history._fill_subject_children
+        h = Harness(self)
+        with mock.patch.object(ui_run_history, "_fill_subject_children", side_effect=real_fill) as fills:
+            h.refresh([current])
+        self.assertEqual(fills.call_count, 1)
+        refreshed = every_file(self.subject(h))
+        # The same tree as the second fill that a selection builds on its own.
+        ui_run_history.show_record(h.owner, current, json.loads(current.manifest_path.read_text("utf-8")))
+        self.assertEqual(every_file(self.subject(h)), refreshed)
+        self.assertTrue(any(path.endswith("ukf02.vtk") for path in refreshed), refreshed)
+
+
 class P2ResultsPolishTest(ArchivedTestBase):
     """Regression tests for archive cache error/eviction, broken-log reset, QGroupBox guard, display cleanup, and language refresh."""
 

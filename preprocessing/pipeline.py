@@ -33,6 +33,7 @@ from shared.io_layout import default_task_output_dir
 from shared.external_process import (
     fsl_root_from_bin_dir,
     managed_tool_environment,
+    arm64_failure_hint,
     native_arm64_argv,
     subprocess_no_window_kwargs,
     text_subprocess_kwargs,
@@ -647,8 +648,9 @@ def _run_command(
 ) -> str:
     if log:
         log("[Preproc] Running: " + " ".join(cmd))
+    exec_cmd = native_arm64_argv(cmd, env)  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
     process = subprocess.Popen(
-        native_arm64_argv(cmd, env),  # C6/D8: native arm64 MRtrix under a Rosetta Slicer
+        exec_cmd,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -667,7 +669,8 @@ def _run_command(
     return_code = stream_process_lines(process, on_line,
                                        notice=(lambda message: log("[Preproc] " + message)) if log else None)
     if return_code != 0:
-        raise RuntimeError(f"Preprocessing command failed with exit code {return_code}: {' '.join(cmd)}")
+        raise RuntimeError(f"Preprocessing command failed with exit code {return_code}: {' '.join(cmd)}"
+                           + arm64_failure_hint(exec_cmd))
     return "".join(output)
 
 

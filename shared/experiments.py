@@ -117,7 +117,28 @@ def _merge_bundle_sources(*groups):
             index += 1
         normalize_bundle_sources(values, strict=True)
         merged.update(source_assignments(values, strict=True))
+    # R52: the CLI reads the RAW option for its conflicts, but ``cli_tokens`` drops ``auto`` and the ``wma=ukf``
+    # alias. Run the same two checks here on the raw merged names (a prefix-abbreviated option is not covered).
+    if merged:
+        if _last_option_value(kept, '--bundle-tractography-backend'):
+            raise ValueError('--bundle-source cannot be combined with --bundle-tractography-backend; '
+                             'use one --bundle-source per bundle algorithm instead')
+        for algorithm in ('wma', 'tractcloud'):
+            option = f'--{algorithm}-input-tractography'
+            if algorithm in merged and _last_option_value(kept, option):
+                raise ValueError(f'--bundle-source {algorithm}=... cannot be combined with {option}; '
+                                 f'the supplied file is the {algorithm} input')
     return [*kept, *cli_tokens(merged)]
+
+
+def _last_option_value(tokens, option):
+    value = None
+    for index, token in enumerate(tokens):
+        if token == option and index + 1 < len(tokens):
+            value = tokens[index + 1]
+        elif token.startswith(option + '='):
+            value = token.split('=', 1)[1]
+    return value
 
 
 def compile_plan(request, *, python_executable, pipeline_script):

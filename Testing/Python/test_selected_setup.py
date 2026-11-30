@@ -287,7 +287,7 @@ class SelectedSetupTests(unittest.TestCase):
     def owner(self, report, closure=None):
         owner = Mock()
         # K1: the widget hands out the one closure the doctor and the run use.
-        owner._selected_closure.return_value = closure or expand_closure(report.targets)
+        owner._run_closure.return_value = closure or expand_closure(report.targets)
         owner._setupJob = owner._pipelineActive = owner._selectedSetupActive = owner._setupRestartRequired = False
         owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
         owner._onboardingLanguage = "en"
@@ -347,7 +347,7 @@ class SelectedSetupTests(unittest.TestCase):
         context, _ = self.run_preparation(owner, report)
         with context, patch("scripts.setup_python_packages.dcm2niix_pending", return_value=False):
             gui_plan = ui.selected_setup_plan(owner, report)
-            owner._selected_closure.return_value = None  # no parameter node: the closed doctor targets are taken as they are
+            owner._run_closure.return_value = None  # no parameter node: the closed doctor targets are taken as they are
             fallback = ui.selected_setup_plan(owner, report)
         self.assertEqual(gui_plan["closure_targets"], cli_plan["closure_targets"])
         self.assertEqual(fallback["closure_targets"], list(gui.targets))

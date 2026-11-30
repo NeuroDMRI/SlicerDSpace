@@ -3234,8 +3234,9 @@ class SharedWidgetMixin:
             label.setText("Selected products will appear here after the parameter node is ready.")
             return
         self._refresh_also_runs_note()
+        run_closure = self._run_closure()  # R21: the request Run sends, as the "Also runs" note above
         text, target_text = selected_products_summary(
-            self._selected_product_targets(),
+            run_closure.targets if run_closure is not None else (),
             BackendSelection(
                 tractography=self._tractography_backend_text(),
                 bundles=self._bundle_backend_text(),
@@ -3487,7 +3488,22 @@ class SharedWidgetMixin:
         # U3: in batch mode the single-subject field is not an input; the subjects come from the batch root.
         subject_root_text = "" if batch_mode else (subject_root_text or (node.inputDirectory or "")).strip()
         output_root_text = self._effective_output_root_text(output_root_text)
-        targets = self._selected_environment_targets()
+        # R15: the check follows the request that Run sends (the data-filtered one), so the Run click, the
+        # Check button and the cached signature all see the same targets, tracking algorithms and stage flags.
+        run_request = self._filtered_run_request()
+        if run_request is None:
+            targets = self._selected_environment_targets()
+            tractography_backend = self._closure_tractography_backend_text()
+            run_free_water, run_noddi = self._microstructure_stage_flags()
+            run_dki = self._microstructure_dki_enabled()
+        else:
+            closure = self._data_filtered_closure(run_request)
+            targets = selected_environment_targets(closure.targets)
+            tractography_backend = run_request.tractography_backend or self._tractography_backend_text()
+            if "tractography" in closure.targets:
+                from shared.algorithm_selection import choice_value
+                tractography_backend = choice_value(closure.algorithms_text)
+            run_free_water, run_noddi, run_dki = run_request.freewater, run_request.noddi, run_request.dki
         mask_backend = (getattr(node, "brainMaskBackend", "pnl_cnn") or "pnl_cnn").strip()
         preprocessing_stages = (getattr(node, "orchestrationPreprocessingStages", "") or "").strip()
         inspected = inspect_input_directory(self, subject_root_text, effective_subject_id(node.subjectId, subject_root_text)) if subject_root_text else {}
@@ -3558,14 +3574,14 @@ class SharedWidgetMixin:
             "pnl_mask_route": getattr(node, "pnlMaskRoute", "auto") or "auto",
             "tractcloud_device": (node.ddsegDevice or "auto").strip() or "auto",
             "brain_mask_required": bool(brain_mask_required),
-            "tractography_backend": self._closure_tractography_backend_text(),
+            "tractography_backend": tractography_backend,
             "connectome_backend": (node.connectomeBackend or "auto").strip(),
             "ddseg_device": (node.ddsegDevice or "auto").strip() or "auto",
             "surface_device": (node.device or "auto").strip() or "auto",
             "python_path_entries": python_path_entries,
-            "microstructure_run_free_water": self._microstructure_stage_flags()[0],
-            "microstructure_run_noddi": self._microstructure_stage_flags()[1],
-            "microstructure_run_dki": self._microstructure_dki_enabled(),
+            "microstructure_run_free_water": run_free_water,
+            "microstructure_run_noddi": run_noddi,
+            "microstructure_run_dki": run_dki,
             "dki_fit_method": getattr(node, "orchestrationDkiFitMethod", "MKCURVE") or "MKCURVE",
             "preprocessing_execution_backend": os.environ.get("SLICERDSPACE_PREPROCESSING_EXECUTION_BACKEND")
             or ("native" if sys.platform == "win32" else None),
@@ -4368,6 +4384,24 @@ class SharedWidgetMixin:
             provided_tractography=self._provided_tractography(),
             bundle_sources=node_bundle_sources(self._parameterNode),
         )
+
+    def _filtered_run_request(self):
+        """R15: the ``DataFilteredRun`` that the Run click sends (per-event cache), or ``None`` when nothing is skipped.
+
+        Also ``None`` when the data check fails, so the callers fall back to the stored selection.
+        """
+        if not self._parameterNode:
+            return None
+        try:
+            skips = self._data_filtered_run(bool(getattr(self._parameterNode, "batchMode", False)), fresh=False)
+        except Exception:
+            return None
+        return skips[0] if skips is not None else None
+
+    def _run_closure(self):
+        """R15/R21: the prerequisite closure of the request that Run sends (data and OS filtered), else the stored one."""
+        run_request = self._filtered_run_request()
+        return self._data_filtered_closure(run_request) if run_request is not None else self._selected_closure()
 
     def _log_data_skips(self, filtered, blocks) -> None:
         from shared.algorithm_selection import LABELS
@@ -5665,6 +5699,7 @@ class SharedWidgetMixin:
                 fallback_subject_root_text="",
                 batch_size=int(getattr(self._parameterNode, "batchSize", 1) or 1),
                 arrange_inputs=getattr(self._parameterNode, "batchArrangeInputs", "none") or "none",
+                output_root_text=self._effective_output_root_text(output_root_text),
             )
             if error or batch_options is None:
                 slicer.util.errorDisplay(error, parent=self.parent)

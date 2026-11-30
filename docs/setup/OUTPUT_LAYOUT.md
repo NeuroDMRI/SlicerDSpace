@@ -42,6 +42,8 @@
       bundle_identification/<source>/   # TractCloud: *.vtp
     05_connectome/<source>/             # <sub_id>_{streamline_count,sift2_weighted}.csv, <sub_id>_nodes.tsv, <sub_id>_node_parcellation.nii.gz
     06_qc/                              # Concise per-algorithm plain-text QC summaries for tasks that ran/reused
+      05_connectome/<source>/<product>.txt  # e.g. csd_act/sift2_weighted.txt (one text per tracking source)
+      04_bundles/<product>/<source>.txt     # e.g. fiber_clustering/ukf.txt
 ```
 
 `00_run_metadata/run_record.json` is written at the end of every run. It lists the run
@@ -52,6 +54,8 @@ It copies no output file. A re-run keeps the previous record as
 `run_record-<started_at>.json` and nothing is deleted.
 
 Primary deliverables under `outputs/` are published as flat, symlink-free real files or hardlinks organized by scientific stage (`01_anatomical_priors` through `05_connectome`), while concise `.txt` quality-control summaries sit under `06_qc/`. Internal workspaces and intermediate files reside under `cache/`.
+
+Since 29 November 2026 the connectome and bundle QC texts are also named per tracking source (`06_qc/05_connectome/<source>/<product>.txt`, `06_qc/04_bundles/<product>/<source>.txt`), so two tracking variants no longer overwrite one text. Runs made before that keep the flat texts (`06_qc/05_connectome/<product>.txt`); a re-run writes the new per-source text next to them. Scripts that read the flat path should read the per-source path.
 
 Each bundle folder has one subfolder per input tractogram. `<source>` is the id of the tracking that made the
 tractogram (`csd_act`, `ukf`, `dti_det`, `saf`), also when the run has one tracking only. It is `supplied` when the user

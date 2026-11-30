@@ -344,7 +344,7 @@ def _environment_config_from_args(
     subject_root = args.subject_root.expanduser().resolve()
     layout_root = subject_root.parent if subject_root.is_file() else subject_root
     layout = subject_layout(layout_root, output_root=output_root)
-    from shared.environment import run_needs_brain_mask
+    from shared.environment import input_is_nrrd, run_needs_brain_mask
     brain_mask_required = run_needs_brain_mask(
         subject_root,
         targets=targets,
@@ -368,6 +368,7 @@ def _environment_config_from_args(
             if entry and Path(entry).expanduser().exists()
         ),
         check_slicer_cli_modules=True,
+        input_is_nrrd=input_is_nrrd(subject_root, args.subject_id),
         python_environment=args.python_environment,
         conda_executable=args.conda_executable,
         brain_mask_backend=args.brain_mask_backend,

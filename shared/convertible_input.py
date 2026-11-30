@@ -137,7 +137,64 @@ def _source_signature(source: Path, extra: dict[str, Path]) -> dict[str, Any]:
             "size": stat.st_size,
             "mtime_ns": stat.st_mtime_ns,
         }
+    from shared.input_import import _nhdr_data_file, _path_signature
+
+    data_file = _nhdr_data_file(source)  # R29: an edited data file under the same NHDR header is another input state
+    if data_file is not None and (raw := _path_signature(data_file)) is not None:
+        records["raw"] = raw
     return records
+
+
+def _legacy_receipt_without_raw(saved: Any, current: dict[str, Any]) -> bool:
+    """R29: a receipt made before NHDR data files were signed matches once (the header's own data file is the only
+    one that ``_source_signature`` signs), and ``prepare_convertible_root`` then upgrades it."""
+    return (isinstance(saved, dict) and "raw" in current and "raw" not in saved
+            and {key: value for key, value in current.items() if key != "raw"} == saved)
+
+
+def _receipt_matches(found: tuple[str, Path, Path, dict[str, Path]], dest_root: Path, *, upgrade: bool = False) -> bool:
+    """True when ``<dest_root>/input`` holds the import of ``found`` that its receipt records (no re-import needed).
+
+    ``upgrade`` rewrites an old receipt without the ``raw`` signature once it has matched."""
+
+    kind, source_file, _, extra = found
+    input_dir = dest_root / "input"
+    receipt_path = input_dir / RECEIPT
+    if not (
+        input_dir.is_dir()
+        and all((input_dir / f).is_file() for f in REQUIRED)
+        and receipt_path.is_file()
+    ):
+        return False
+    try:
+        saved = json.loads(receipt_path.read_text(encoding="utf-8"))
+        current = _source_signature(source_file, extra)
+        legacy = _legacy_receipt_without_raw(saved.get("signature"), current)
+        if saved.get("kind") == kind and (saved.get("signature") == current or legacy):
+            if kind == "nrrd":
+                # Gradient frame (batch 2): bvecs imported before the fix from an oblique NRRD are imported again.
+                from shared.input_import import _canonical_targets, _nrrd_import_gradients_current
+
+                if not _nrrd_import_gradients_current(source_file, _canonical_targets(dest_root)):
+                    return False
+            if legacy and upgrade:
+                receipt_path.write_text(json.dumps({"kind": kind, "signature": current}, indent=2) + "\n",
+                                        encoding="utf-8")
+            return True
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def convertible_receipt_is_current(path: Path, workspace: Optional[Path] = None) -> bool:
+    """R17: True when ``path`` is a convertible source whose import in ``workspace`` (default: the source's own
+    subject root) is current, i.e. ``prepare_convertible_root`` would return without converting again."""
+
+    found = find_convertible_input(path)
+    if found is None:
+        return False
+    dest_root = Path(workspace).expanduser().resolve() if workspace is not None else found[2]
+    return _receipt_matches(found, dest_root)
 
 
 def prepare_convertible_root(
@@ -161,23 +218,8 @@ def prepare_convertible_root(
     input_dir = dest_root / "input"
     receipt_path = input_dir / RECEIPT
     signature = _source_signature(source_file, extra)
-    if (
-        input_dir.is_dir()
-        and all((input_dir / f).is_file() for f in REQUIRED)
-        and receipt_path.is_file()
-    ):
-        try:
-            saved = json.loads(receipt_path.read_text(encoding="utf-8"))
-            if saved.get("kind") == kind and saved.get("signature") == signature:
-                if kind != "nrrd":
-                    return dest_root
-                # Gradient frame (batch 2): bvecs imported before the fix from an oblique NRRD are imported again.
-                from shared.input_import import _canonical_targets, _nrrd_import_gradients_current
-
-                if _nrrd_import_gradients_current(source_file, _canonical_targets(dest_root)):
-                    return dest_root
-        except (OSError, ValueError, TypeError):
-            pass
+    if _receipt_matches(found, dest_root, upgrade=True):
+        return dest_root
 
     from shared.input_import import InputImportConfig, prepare_inputs
 

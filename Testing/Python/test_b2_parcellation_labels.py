@@ -348,6 +348,8 @@ class SegmentationLoaderTest(unittest.TestCase):
                 return [node for node in self.scene.nodes if isinstance(node, _Color)]
             if kind == "vtkMRMLTableNode":
                 return [node for node in self.scene.nodes if getattr(node, "kind", "") == "vtkMRMLTableNode"]
+            if kind == "vtkMRMLDisplayNode":
+                return [node.display for node in self.scene.nodes if isinstance(node, _Node)]
             return [node for node in self.scene.nodes if not isinstance(node, _Color)
                     and node.kind != "vtkMRMLTableNode" and node.IsA(kind)]
 
@@ -452,6 +454,31 @@ class SegmentationLoaderTest(unittest.TestCase):
                 self.assertEqual(node.GetDisplayVisibility(), path_name != "automatic")
                 colors.append(color.GetID())
         self.assertEqual(len(set(colors)), 1, "every path must reuse the one colour node of the recorded .ctbl")
+
+    def test_r46_a_regenerated_ctbl_replaces_the_unreferenced_table_node_of_the_old_stamp(self) -> None:
+        from shared.result_scene import parcellation_color_node
+
+        self.manifest_path = self._manifest()
+        candidate = {"path": str(self.parcellation), "color_table_path": str(self.ctbl)}
+
+        def tables():
+            return [node for node in self.scene.nodes if isinstance(node, _Color)
+                    and node.GetAttribute("SlicerDDSurfer.LUTSourcePath") is not None]
+
+        first = parcellation_color_node(self.fake, candidate)
+        self.assertEqual(tables(), [first])
+        self.assertIs(parcellation_color_node(self.fake, candidate), first)  # same stamp: reused
+        # The recorded table is rewritten (new size and time): a new node loads, the old one is not kept.
+        self.ctbl.write_text(self.ctbl.read_text(encoding="utf-8") + "1002 ctx-lh-other 1 2 3 255\n", encoding="utf-8")
+        second = parcellation_color_node(self.fake, candidate)
+        self.assertIsNot(second, first)
+        self.assertEqual(tables(), [second])
+        # A table that a display node still shows stays when the file changes again.
+        shown = self.scene.AddNewNodeByClass("vtkMRMLLabelMapVolumeNode", "shown")
+        shown.display.SetAndObserveColorNodeID(second.GetID())
+        self.ctbl.write_text(self.ctbl.read_text(encoding="utf-8") + "1003 ctx-lh-more 4 5 6 255\n", encoding="utf-8")
+        third = parcellation_color_node(self.fake, candidate)
+        self.assertEqual(tables(), [second, third])
 
     def test_b2_parcellation_stale_or_missing_ctbl_uses_the_freesurfer_table(self) -> None:
         from shared.result_scene import FREESURFER_LUT

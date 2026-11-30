@@ -160,6 +160,24 @@ class EnvironmentDoctorConfig:
     tractcloud_root: Optional[Path] = None
     tractcloud_python_executable: Optional[Path] = None
     tractcloud_data_dir: Optional[Path] = None
+    input_is_nrrd: bool = False  # the input DWI is an NRRD: import needs pynrrd for every target
+
+
+def input_is_nrrd(path, subject_id: str = "") -> bool:
+    """True when the run imports an NRRD/NHDR: ``path`` names the file, or is the subject folder (resolved as the
+    runner resolves it) whose convertible source is an NRRD (R85)."""
+    if not path:
+        return False
+    if str(path).lower().endswith((".nrrd", ".nhdr")):
+        return True
+    try:
+        from shared.convertible_input import find_convertible_input
+        from shared.pipeline import resolve_subject_root_dir
+
+        found = find_convertible_input(resolve_subject_root_dir(Path(path), subject_id))
+    except (OSError, ValueError):
+        return False
+    return found is not None and found[0] == "nrrd"
 
 
 def run_needs_brain_mask(subject_root: Path, *, targets, subject_id: str, output_root=None,
@@ -1312,6 +1330,9 @@ def build_dependency_specs(config: EnvironmentDoctorConfig) -> tuple[DependencyS
     platform_name = _effective_platform_name(config)
 
     for target in targets:
+        if config.input_is_nrrd:
+            _python(specs, target=target, import_name="nrrd", package="pynrrd")  # R85: NRRD input import
+
         if target == "validation":
             _add_core_python(specs, target)
             _python(specs, target=target, import_name="SimpleITK", package="SimpleITK")

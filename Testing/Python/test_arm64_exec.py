@@ -179,6 +179,52 @@ class CallSiteTests(ArmExecCase):
         self.assertEqual(seen["argv"][:3], [str(self.arch), "-arm64", tckstats])
 
 
+class FailureHintTests(ArmExecCase):
+    """R2: a failure of an ``arch -arm64`` child names the kill-switch env variable."""
+
+    def test_r2_hint_only_for_arch_prefixed_argv(self):
+        hint = ep.arm64_failure_hint([str(self.arch), "-arm64", "tckgen"])
+        self.assertIn(ep.ARM64_EXEC_DISABLE_ENV, hint)
+        self.assertEqual(ep.arm64_failure_hint(["tckgen", "-h"]), "")
+        self.assertEqual(ep.arm64_failure_hint([]), "")
+
+    def test_r2_preprocessing_failure_names_env(self):
+        from preprocessing import pipeline
+
+        mrconvert = self.binary("mrconvert", fat_header([X86_64, ARM64]))
+
+        class Failed:
+            stdout = None
+
+            def wait(self):
+                return 1
+
+        with patch.object(pipeline.subprocess, "Popen", lambda argv, **kw: Failed()), \
+                patch("shared.line_stream.stream_process_lines", lambda *a, **k: 1):
+            with self.assertRaises(RuntimeError) as ctx:
+                pipeline._run_command([mrconvert, "in", "out"], env={"PATH": "/usr/bin"}, log=None)
+            self.assertIn(ep.ARM64_EXEC_DISABLE_ENV, str(ctx.exception))
+            with self.assertRaises(RuntimeError) as ctx:
+                pipeline._run_command(["plain", "in"], env={"PATH": "/usr/bin"}, log=None)
+            self.assertNotIn(ep.ARM64_EXEC_DISABLE_ENV, str(ctx.exception))
+
+    def test_r2_act_prep_failure_names_env(self):
+        from tractography import act_prep
+
+        mrconvert = self.binary("mrconvert", fat_header([X86_64, ARM64]))
+
+        def run(argv, **kwargs):
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": "bad CPU type"})()
+
+        with patch.object(act_prep.subprocess, "run", run):
+            with self.assertRaises(RuntimeError) as ctx:
+                act_prep._run_mrtrix([mrconvert, "in"], None)
+            self.assertIn(ep.ARM64_EXEC_DISABLE_ENV, str(ctx.exception))
+            with self.assertRaises(RuntimeError) as ctx:
+                act_prep._run_mrtrix(["plain", "in"], None)
+            self.assertNotIn(ep.ARM64_EXEC_DISABLE_ENV, str(ctx.exception))
+
+
 class _LauncherDyldInEnvironment:
     """CI condition: on the macOS runner the PythonSlicer launcher's DYLD_LIBRARY_PATH stays in os.environ.
 

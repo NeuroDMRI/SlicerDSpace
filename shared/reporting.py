@@ -366,8 +366,23 @@ def _collect_key_outputs(manifest: dict[str, Any], output_tree: dict[str, Any], 
     if wmql_match:
         token = "04_bundles/query_bundle_extraction"
         add(wmql_match[:wmql_match.index(token) + len(token)], "WMQL bundles", "bundles")
-    add_first("Streamline-count connectome", "connectome", "_streamline_count.csv")
-    add_first("SIFT2-weighted connectome", "connectome", "_sift2_weighted.csv")
+    # R105: one row per tracking source (05_connectome/<source>/), not only the first file found.
+    def add_per_source(label: str, source: str, token: str) -> None:
+        flat_listed = False
+        for path in file_paths:
+            if token not in path:
+                continue
+            parts = Path(path).parts
+            folder = parts[parts.index("05_connectome") + 1] if "05_connectome" in parts[:-2] else ""
+            if not folder:
+                # A legacy flat file is listed once and does not stop the scan before the source folders.
+                if flat_listed:
+                    continue
+                flat_listed = True
+            add(path, f"{label} ({folder})" if folder else label, source)
+
+    add_per_source("Streamline-count connectome", "connectome", "_streamline_count.csv")
+    add_per_source("SIFT2-weighted connectome", "connectome", "_sift2_weighted.csv")
     add_first("Per-stage QC summary", "qc", "06_qc/")
 
     for task in manifest.get("tasks", []):

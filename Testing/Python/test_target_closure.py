@@ -162,7 +162,7 @@ class C2ConsumersTest(unittest.TestCase):
         # The result of a stale caller holds only the ticked target: the plan still follows the closure.
         stale = SimpleNamespace(statuses=report.statuses, targets=("tractography",), blocker_count=report.blocker_count)
         owner = mock.Mock()
-        owner._selected_closure.return_value = expand_closure(("tractography",))
+        owner._run_closure.return_value = expand_closure(("tractography",))
         owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
         owner._tractography_backend_text.return_value = "csd_act"
         owner._environment_dependency_path_kwargs.return_value = {}
@@ -181,7 +181,7 @@ class C2ConsumersTest(unittest.TestCase):
 class N3SetupPlanFallbackDoesNotExpandTest(unittest.TestCase):
     def test_n3_fallback_with_the_doctor_shape_adds_no_segmentation_parcellation_or_torch(self) -> None:
         owner = mock.Mock()
-        owner._selected_closure.return_value = None
+        owner._run_closure.return_value = None
         owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
         owner._environment_dependency_path_kwargs.return_value = {}
         owner._closure_notice_text.return_value = ""
@@ -194,7 +194,7 @@ class N3SetupPlanFallbackDoesNotExpandTest(unittest.TestCase):
     def test_n3_ukf_fallback_with_a_missing_required_ukf_item_keeps_ukf_in_the_plan(self) -> None:
         from shared.environment import DependencyStatus
         owner = mock.Mock()
-        owner._selected_closure.return_value = None
+        owner._run_closure.return_value = None
         owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
         owner._environment_dependency_path_kwargs.return_value = {}
         owner._closure_notice_text.return_value = ""
@@ -210,6 +210,21 @@ class N3SetupPlanFallbackDoesNotExpandTest(unittest.TestCase):
         # Guard: no UKF item in the doctor result -> UKF stays out of the fallback plan.
         plan = _plan_for_setup(owner, SimpleNamespace(statuses=(), targets=result.targets, blocker_count=0))
         self.assertNotIn("UKFTractography", plan["extensions"])
+
+
+class R21SetupNoticeUsesTheDataFilteredClosureTest(unittest.TestCase):
+    def test_r21_the_also_runs_notice_is_the_one_run_sends(self) -> None:
+        """R21: with Free Water dropped on single-shell data the dialog must not say DTI runs for Free Water."""
+        owner = mock.Mock()
+        owner._run_closure.return_value = None
+        owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
+        owner._environment_dependency_path_kwargs.return_value = {}
+        owner._closure_notice_text.side_effect = lambda data_filtered=False: (
+            "" if data_filtered else "Also runs automatically: DTI (needed by Free Water)")
+        result = SimpleNamespace(statuses=(), targets=("validation", "tractography", "wma"), blocker_count=0)
+        plan = _plan_for_setup(owner, result)
+        self.assertNotIn("Free Water", plan["also_runs"])
+        owner._closure_notice_text.assert_called_with(data_filtered=True)
 
 
 class C2GuiPathKeepsProvenanceTest(unittest.TestCase):
@@ -508,7 +523,7 @@ class K1SetupPlanUsesTheOneClosureTest(unittest.TestCase):
         # The doctor result holds the real closed shape: validation, tractography, wma (algorithms: ukf).
         doctor = SimpleNamespace(statuses=(), targets=("validation", "tractography", "wma"), blocker_count=0)
         owner = mock.Mock()
-        owner._selected_closure.return_value = closure
+        owner._run_closure.return_value = closure
         owner._parameterNode = SimpleNamespace(brainMaskBackend="provided")
         owner._tractography_backend_text.return_value = "csd_act"  # the user's own text, not the closed algorithms
         owner._environment_dependency_path_kwargs.return_value = {}

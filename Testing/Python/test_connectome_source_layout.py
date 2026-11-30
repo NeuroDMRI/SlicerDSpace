@@ -326,6 +326,45 @@ class PublishFunctionTests(unittest.TestCase):
             self.assertEqual(Path(published["matrix_path"]), layout.connectome / "ukf" / "S1_streamline_count.csv")
 
 
+class PublishedSourceReaderTests(unittest.TestCase):
+    def _result_in_stage_cache(self, root: Path, layout, run_name: str):
+        from connectome.pipeline import ConnectomeResult
+
+        stage = layout.stage_cache(f"05_connectome/{run_name}")
+        stage.mkdir(parents=True)
+        files = {name: stage / f"{SID}-connectome-{name}" for name in
+                 ("streamline_count.csv", "nodes.tsv", "streamline_count_manifest.json", "streamline_count_qc.json")}
+        for path in files.values():
+            path.write_text("x\n", encoding="utf-8")
+        return ConnectomeResult(
+            subject_id=SID, output_dir=stage, matrix_path=files["streamline_count.csv"],
+            nodes_path=files["nodes.tsv"], manifest_path=files["streamline_count_manifest.json"],
+            qc_path=files["streamline_count_qc.json"], backend_status={}, executed=True)
+
+    def test_r103_the_stage_cache_run_name_is_not_the_published_source(self) -> None:
+        """R103: a path in cache/stages/05_connectome/<run_name>/ is not a source folder; the published matrix is."""
+
+        from shared.orchestrator import _task_from_result
+        from shared.qc_text_summary import published_source_for_task
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / SID
+            layout = subject_layout(root)
+            task = _task_from_result("connectome.streamline_count",
+                                     self._result_in_stage_cache(root, layout, "Test1"))
+            published = _publish_connectome_outputs(
+                "streamline_count", dict(task.outputs), layout, SID, source="csd_act")
+            self.assertEqual(published_source_for_task("connectome.streamline_count", published), "csd_act")
+            # Even with the stage-cache paths first, the published matrix decides.
+            reordered = {"output_dir": task.outputs["output_dir"], "manifest_path": task.outputs["manifest_path"],
+                         "matrix_path": published["matrix_path"]}
+            self.assertEqual(published_source_for_task("connectome.streamline_count", reordered), "csd_act")
+            # A failed task keeps every path in the stage cache: the old flat layout, no source.
+            failed = _task_from_result("connectome.streamline_count",
+                                       self._result_in_stage_cache(root / "x", layout, "Test2"), status="failed")
+            self.assertIsNone(published_source_for_task("connectome.streamline_count", failed.outputs))
+
+
 class ArchiveAndMigrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

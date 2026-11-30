@@ -141,6 +141,49 @@ class CanonicalOutputRedesignTest(unittest.TestCase):
             self.assertFalse((qc_root / "04_bundles").exists())
             self.assertFalse((qc_root / "05_connectome").exists())
 
+    def test_r103_qc_texts_are_named_per_tracking_source(self) -> None:
+        """R103: two tracking variants of one connectome/bundle product write two QC texts, not one that the
+        later variant replaces; the source comes from the published output folder."""
+
+        from shared.qc_text_summary import qc_summary_path_for_task, write_qc_text_summaries
+
+        qc_root = Path("/x/outputs/06_qc")
+        self.assertEqual(qc_summary_path_for_task(qc_root, "connectome.sift2_weighted", "ukf"),
+                         qc_root / "05_connectome" / "ukf" / "sift2_weighted.txt")
+        self.assertEqual(qc_summary_path_for_task(qc_root, "bundles.wma", "csd_act"),
+                         qc_root / "04_bundles" / "fiber_clustering" / "csd_act.txt")
+        # A product without a source folder (and every other stage) keeps its old path.
+        self.assertEqual(qc_summary_path_for_task(qc_root, "connectome.streamline_count"),
+                         qc_root / "05_connectome" / "streamline_count.txt")
+        self.assertEqual(qc_summary_path_for_task(qc_root, "microstructure.dti", "ukf"),
+                         qc_root / "02_microstructure" / "diffusion_tensor.txt")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "100307"
+            out = root / "outputs"
+            qc_root = out / "06_qc"
+            tasks = [
+                SimpleNamespace(name="connectome.streamline_count", status="completed", reason="from csd_act", qc_path=None,
+                                outputs={"matrix": str(out / "05_connectome/csd_act/100307_streamline_count.csv")}),
+                SimpleNamespace(name="connectome.streamline_count", status="completed", reason="from ukf", qc_path=None,
+                                outputs={"matrix": str(out / "05_connectome/ukf/100307_streamline_count.csv")}),
+                SimpleNamespace(name="bundles.wmql", status="completed", reason="wmql ukf", qc_path=None,
+                                outputs={"output_dir": str(out / "04_bundles/query_bundle_extraction/ukf")}),
+                SimpleNamespace(name="bundles.wma", status="completed", reason="wma supplied", qc_path=None,
+                                outputs={"output_dir": str(out / "04_bundles/fiber_clustering/supplied")}),
+            ]
+            # Two orchestrator runs in turn (one tracking variant each) share the subject's 06_qc folder.
+            write_qc_text_summaries(qc_root, tasks[:1] + tasks[2:], subject_id="100307", subject_root=root)
+            write_qc_text_summaries(qc_root, tasks[1:2], subject_id="100307", subject_root=root)
+
+            csd = qc_root / "05_connectome" / "csd_act" / "streamline_count.txt"
+            ukf = qc_root / "05_connectome" / "ukf" / "streamline_count.txt"
+            self.assertIn("from csd_act", csd.read_text(encoding="utf-8"))
+            self.assertIn("from ukf", ukf.read_text(encoding="utf-8"))
+            self.assertIn("wmql ukf", (qc_root / "04_bundles" / "query_bundle_extraction" / "ukf.txt").read_text(encoding="utf-8"))
+            self.assertIn("wma supplied", (qc_root / "04_bundles" / "fiber_clustering" / "supplied.txt").read_text(encoding="utf-8"))
+            self.assertFalse((qc_root / "05_connectome" / "streamline_count.txt").exists())
+
     def test_orchestrate_emits_flat_symlink_free_deliverables_and_isolates_cache(self) -> None:
         from shared import ProductOrchestratorConfig, run_subject_products, subject_layout
         from test_product_orchestrator import _write_valid_raw_subject

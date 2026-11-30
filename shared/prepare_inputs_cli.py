@@ -103,7 +103,12 @@ def _choose_subject(
         return config, None
     from dataclasses import replace
 
-    from shared.input_import import choose_subject_for_source, import_source_signatures, subject_root_rule
+    from shared.input_import import (
+        choose_subject_for_source,
+        import_source_signatures,
+        subject_output_rule,
+        subject_root_rule,
+    )
 
     raw_path = None
     series = None
@@ -118,7 +123,8 @@ def _choose_subject(
     root_for_id = subject_root_rule(str(choice_request.get("output_dir") or ""),
                                     str(choice_request.get("fallback_parent") or ""))
     choice = choose_subject_for_source(str(choice_request.get("base_id") or ""), root_for_id, signatures,
-                                       source=config.source, source_kind=config.source_kind)
+                                       source=config.source, source_kind=config.source_kind,
+                                       output_root_for_id=subject_output_rule(str(choice_request.get("output_dir") or "")))
     say(f"[Prepare Inputs] Subject {choice.subject_id} ({choice.decision}): {choice.subject_root}")
     return replace(config, subject_root=choice.subject_root, subject_id=choice.subject_id,
                    source_signatures=signatures), choice

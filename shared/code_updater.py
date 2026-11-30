@@ -221,7 +221,9 @@ def fetch_update_manifest(
             with open_url(req, timeout=timeout, proxy_url=proxy_url, urlopen_fn=urlopen_fn) as resp:
                 raw = resp.read()
             payload = json.loads(raw.decode("utf-8"))
-            return _validate_manifest_payload(payload)
+            validated = _validate_manifest_payload(payload)
+            validated["manifest_url_used"] = candidate  # R98: the candidate that answered
+            return validated
         except Exception as exc:
             errors.append(f"{candidate}: {exc}")
     raise RuntimeError("Failed to fetch update manifest: " + "; ".join(errors[-3:]))
@@ -404,6 +406,7 @@ def _download_verified_overlay(
     proxy_url: str | None = None,
     urlopen_fn: Callable[..., Any] | None = None,
     progress_callback: ProgressCallback | None = None,
+    served: dict[str, str] | None = None,
 ) -> Path:
     filename = str(overlay["filename"])
     expected_sha = str(overlay["sha256"]).lower()
@@ -452,6 +455,8 @@ def _download_verified_overlay(
             if actual_sha != expected_sha:
                 raise ValueError(f"Overlay SHA-256 mismatch: {actual_sha} != {expected_sha}")
             os.replace(part_path, dest)
+            if served is not None:
+                served["url"] = candidate  # R98: the candidate that answered
             return dest
         except Exception as exc:
             part_path.unlink(missing_ok=True)
@@ -558,6 +563,8 @@ def download_and_apply_code_overlay(
             "updated_files": 0,
             "removed_files": 0,
             "restart_required": False,
+            "manifest_url_used": str(remote.get("manifest_url_used") or ""),
+            "overlay_url_used": "",
         }
     if check["status"] == "runtime_upgrade_required":
         raise RuntimeError(
@@ -614,6 +621,7 @@ def download_and_apply_code_overlay(
 
         if phase_callback is not None:
             phase_callback("downloading")
+        served_overlay: dict[str, str] = {}
         _download_verified_overlay(
             remote["overlay"],
             archive_path,
@@ -623,6 +631,7 @@ def download_and_apply_code_overlay(
             proxy_url=proxy_url,
             urlopen_fn=urlopen_fn,
             progress_callback=progress_callback,
+            served=served_overlay,
         )
         if phase_callback is not None:
             phase_callback("verifying")
@@ -729,6 +738,8 @@ def download_and_apply_code_overlay(
             "updated_files": len(new_files),
             "removed_files": len(obsolete_files),
             "restart_required": True,
+            "manifest_url_used": str(remote.get("manifest_url_used") or ""),
+            "overlay_url_used": served_overlay.get("url", ""),
         }
     finally:
         shutil.rmtree(_win_fs_path(tmp_root), ignore_errors=True)
@@ -762,6 +773,8 @@ def download_and_apply_updates(
     code_sha = ""
     remote_components: dict[str, Any] | None = None
     overlay_bytes = 0
+    manifest_url_used = ""
+    overlay_url_used = ""
 
     if not components_only:
         check = check_for_updates(
@@ -775,6 +788,7 @@ def download_and_apply_updates(
             urlopen_fn=urlopen_fn,
         )
         remote = check["remote"]
+        manifest_url_used = str(remote.get("manifest_url_used") or "")
         target_version = str(remote.get("version") or EXTENSION_VERSION)
         target_tag = str(remote.get("release_tag") or f"v{target_version}")
         short_commit = str(remote.get("git_short_commit") or "")
@@ -815,6 +829,7 @@ def download_and_apply_updates(
                 overlay_applied = True
                 updated_files = int(ov_res.get("updated_files") or 0)
                 removed_files = int(ov_res.get("removed_files") or 0)
+                overlay_url_used = str(ov_res.get("overlay_url_used") or "")
                 code_sha = str(ov_res.get("code_sha256") or code_sha)
     else:
         local_info = current_installation_info(resolved_root)
@@ -865,6 +880,8 @@ def download_and_apply_updates(
             "updated_components": [],
             "updated_component_count": 0,
             "restart_required": False,
+            "manifest_url_used": manifest_url_used,
+            "overlay_url_used": overlay_url_used,
         }
 
     return {
@@ -878,6 +895,8 @@ def download_and_apply_updates(
         "updated_components": comp_updated,
         "updated_component_count": len(comp_updated),
         "restart_required": bool(overlay_applied),
+        "manifest_url_used": manifest_url_used,
+        "overlay_url_used": overlay_url_used,
     }
 
 

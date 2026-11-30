@@ -72,6 +72,32 @@ class ExperimentsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.plan(request)
 
+    def test_r52_merged_bundle_source_keeps_the_cli_raw_conflict_checks(self):
+        """R52: the merge drops ``auto`` and the ``wma=ukf`` alias, so the CLI's two conflicts (bundle-source with
+        --bundle-tractography-backend, wma/tractcloud source with its input file) must be checked on the raw values."""
+        cases = (
+            (['--targets', 'bundles', '--bundle-source', 'wma=ukf', '--wma-input-tractography', '/x/wma.vtk'], []),
+            (['--targets', 'bundles', '--bundle-tractography-backend', 'ukf'], ['--bundle-source', 'wmql=auto']),
+            (['--targets', 'bundles', '--tractcloud-input-tractography=/x/tc.vtk'], ['--bundle-source=tractcloud=auto']),
+        )
+        for base, variant_args in cases:
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(base=base, variant=variant_args):
+                root = Path(tmp)
+                subject = root / 'subject'
+                subject.mkdir()
+                request = make_request(base_args=base, subject_root=subject, subject_id='subject', output_root=root / 'out',
+                                       run_name='test', variants=[{'name': 'v', 'args': variant_args}])
+                with self.assertRaises(ValueError):
+                    self.plan(request)
+        # No raw bundle-source value: the backend option alone stays valid.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'subject').mkdir()
+            request = make_request(base_args=['--targets', 'bundles', '--bundle-tractography-backend', 'ukf'],
+                                   subject_root=root / 'subject', subject_id='subject', output_root=root / 'out',
+                                   run_name='test', variants=[{'name': 'v', 'args': []}])
+            self.assertEqual(len(self.plan(request)['subjects']), 1)
+
     def test_empty_cohort_root_cannot_scan_current_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             request = self.request(Path(tmp), scope='cohort', cohort_root='')

@@ -209,6 +209,54 @@ class EnvironmentDoctorDiscoveryTest(unittest.TestCase):
                 self.assertNotIn("command:dwidenoise", keys)
                 self.assertNotIn("command:mrdegibbs", keys)
 
+    def test_r85_nrrd_input_requires_pynrrd_for_every_target(self) -> None:
+        from shared.environment import input_is_nrrd
+
+        for target in ("tractography", "connectome", "preprocessing"):
+            with self.subTest(target=target):
+                plain = {spec.key: spec for spec in build_dependency_specs(EnvironmentDoctorConfig(
+                    targets=(target,), repo_root=REPO_ROOT, tractography_backend="csd_act"))}
+                self.assertNotIn("python:nrrd", plain)
+                nrrd_specs = {spec.key: spec for spec in build_dependency_specs(EnvironmentDoctorConfig(
+                    targets=(target,), repo_root=REPO_ROOT, tractography_backend="csd_act", input_is_nrrd=True))}
+                self.assertTrue(nrrd_specs["python:nrrd"].required)
+                self.assertEqual(nrrd_specs["python:nrrd"].python_package, "pynrrd")
+        self.assertTrue(input_is_nrrd(Path("/data/sub/dwi.NRRD")))
+        self.assertTrue(input_is_nrrd(Path("/data/sub/dwi.nhdr")))
+        self.assertFalse(input_is_nrrd(Path("/data/sub/dwi.nii.gz")))
+        self.assertFalse(input_is_nrrd(None))
+
+    def test_r85_fix_a_a_subject_folder_holding_one_nhdr_requires_pynrrd(self) -> None:
+        from shared.environment import input_is_nrrd
+        from shared.environment_check import check_config, config_from_dict
+
+        with tempfile.TemporaryDirectory() as tmp:
+            nrrd_folder = Path(tmp) / "sub01"
+            nrrd_folder.mkdir()
+            (nrrd_folder / "dwi.nhdr").write_text("NRRD0004\n")
+            (nrrd_folder / "dwi.raw").write_bytes(b"\x00")
+            plain_folder = Path(tmp) / "sub02"
+            plain_folder.mkdir()
+            self.assertTrue(input_is_nrrd(nrrd_folder))
+            self.assertFalse(input_is_nrrd(plain_folder))
+            self.assertTrue(input_is_nrrd(Path(tmp), "sub01"))  # <parent>/<subject_id> as the runner resolves it
+            values = check_config({"targets": ("preprocessing",), "subject_root": nrrd_folder},
+                                  repo_root=REPO_ROOT, output_dir=Path(tmp) / "o", loaded_modules=())
+            config = config_from_dict(json.loads(json.dumps(values, default=str)))
+            self.assertTrue(config.input_is_nrrd)
+            specs = {spec.key: spec for spec in build_dependency_specs(config)}
+            self.assertTrue(specs["python:nrrd"].required)
+
+    def test_r85_check_config_and_products_set_the_flag(self) -> None:
+        from shared.environment_check import check_config, config_from_dict
+
+        values = check_config({"targets": ("tractography",), "subject_root": Path("/s/dwi.nrrd")},
+                              repo_root=REPO_ROOT, output_dir=Path("/o"), loaded_modules=())
+        self.assertTrue(config_from_dict(json.loads(json.dumps(values, default=str))).input_is_nrrd)
+        values = check_config({"targets": ("tractography",), "subject_root": Path("/s")},
+                              repo_root=REPO_ROOT, output_dir=Path("/o"), loaded_modules=())
+        self.assertFalse(config_from_dict(json.loads(json.dumps(values, default=str))).input_is_nrrd)
+
     def test_dti_runtime_requires_real_slicer_python(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_python = Path(tmp) / "python-without-slicer"

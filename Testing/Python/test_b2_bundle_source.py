@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -140,6 +141,26 @@ class PublishedLayoutTests(unittest.TestCase):
                     tractcloud_input_tractography=supplied, wma_input_tractography=supplied)
         self.assertEqual((self.layout.bundle_identification / "supplied" / "tract_AF_left.vtp").read_text(), "own tc")
         self.assertEqual((self.layout.fiber_clustering / "supplied" / "T_AF_left.vtp").read_text(), "own wma")
+
+    def test_r59_wma_on_a_discovered_older_ukf_file_publishes_under_ukf(self) -> None:
+        """R59: a WMA-only run whose tractography was skipped reads an older ``*_ukf.vtk`` it discovered; the bundles go
+        under ``ukf/``. A discovered file that does not name UKF, and a user file, stay ``supplied``."""
+
+        layout = self.layout
+        for name, folder in (("S_ukf.vtk", "ukf"), ("S_wma_input.vtk", "supplied")):
+            with self.subTest(file=name):
+                # The first run also publishes a copy under 03_tractography/multi_tensor_tractography/. Discovery sorts
+                # paths (case-insensitively on Windows, so that folder comes before ``S_*.vtk`` there): remove it too.
+                for old in layout.tractography.rglob("*.vtk"):
+                    old.unlink()
+                layout.tractography.mkdir(parents=True, exist_ok=True)
+                (layout.tractography / name).write_text("vtk", encoding="utf-8")
+                _fill_wma(_stage(layout, "wma", "Test1"), "older wma")
+                _resume_run(self.root, targets=("bundles",), tracking="csd_act", bundles="wma",
+                            excluded_targets=("tractography",))
+                self.assertEqual((layout.fiber_clustering / folder / "T_AF_left.vtp").read_text(), "older wma")
+                self.assertEqual(sorted(p.name for p in layout.fiber_clustering.iterdir()), [folder])
+                shutil.rmtree(layout.fiber_clustering)
 
     def test_b2_resume_after_layout_move_republishes_without_rerunning(self) -> None:
         """Resume: the three completion checks read only the stage folder; a finished stage is published again.

@@ -87,16 +87,67 @@ QC_TASK_TITLES: dict[str, str] = {
 }
 
 
-def qc_summary_path_for_task(qc_root: Path, task_name: str) -> Optional[Path]:
-    """Return the canonical ``06_qc`` text file path for an orchestrator task."""
+def qc_summary_path_for_task(qc_root: Path, task_name: str, source: Optional[str] = None) -> Optional[Path]:
+    """Return the canonical ``06_qc`` text file path for an orchestrator task.
+
+    R103: a connectome or bundle product published under a tracking-source folder gets one text per source
+    (``05_connectome/<source>/<product>.txt`` and ``04_bundles/<product>/<source>.txt``), mirroring the published
+    tree, so a later tracking variant no longer replaces an earlier one. Without a source the old path is kept.
+    """
 
     rel = QC_TASK_SUBPATHS.get(task_name)
+    source = str(source or "").strip()
+    if source:
+        if task_name.startswith("connectome."):
+            product = rel.stem if rel is not None else task_name.split(".", 1)[1].strip()
+            if product:
+                return qc_root / "05_connectome" / source / f"{product}.txt"
+        elif task_name.startswith("bundles.") and rel is not None:
+            return qc_root / "04_bundles" / rel.stem / f"{source}.txt"
     if rel is not None:
         return qc_root / rel
     if task_name.startswith("connectome."):
         suffix = task_name.split(".", 1)[1].strip()
         if suffix:
             return qc_root / "05_connectome" / f"{suffix}.txt"
+    return None
+
+
+def published_source_for_task(task_name: str, outputs: Any) -> Optional[str]:
+    """Tracking-source folder a connectome/bundle task published into, read from its output paths.
+
+    ``05_connectome/<source>/<file>`` or ``04_bundles/<product>/<source>[/...]``; ``None`` for a flat legacy path.
+    """
+
+    if not isinstance(outputs, Mapping):
+        return None
+    if task_name.startswith("connectome."):
+        anchor, skip = "05_connectome", 0
+    elif task_name.startswith("bundles.") and task_name in QC_TASK_SUBPATHS:
+        anchor, skip = "04_bundles", 1
+    else:
+        return None
+    values = list(outputs.values())
+    if skip == 0:
+        # R103: the published matrix names the source folder; read it before the other paths.
+        values = [outputs.get(key) for key in ("matrix_path", "matrix")] + values
+    for value in values:
+        if value is None or not str(value).strip():
+            continue
+        parts = Path(str(value)).parts
+        for idx in range(len(parts) - 1, -1, -1):
+            if parts[idx] != anchor:
+                continue
+            # R103: ``cache/stages/05_connectome/<run_name>/...`` is the stage cache; its run name is no source.
+            if idx > 0 and parts[idx - 1] == "stages":
+                continue
+            tail = parts[idx + 1:]
+            if skip and (not tail or tail[0] != QC_TASK_SUBPATHS[task_name].stem):
+                continue
+            tail = tail[skip:]
+            # A source folder, not a file of the old flat layout; a connectome file needs a name after the folder.
+            if len(tail) >= (2 if skip == 0 else 1) and tail[0] and "." not in tail[0]:
+                return tail[0]
     return None
 
 
@@ -295,7 +346,9 @@ def write_qc_text_summaries(
         status = str(_task_attr(task, "status", "") or "").strip().lower()
         if not task_name or status in _SKIP_QC_STATUSES:
             continue
-        target_path = qc_summary_path_for_task(qc_root, task_name)
+        target_path = qc_summary_path_for_task(
+            qc_root, task_name, published_source_for_task(task_name, _task_attr(task, "outputs"))
+        )
         if target_path is None:
             continue
         content = format_task_qc_text(

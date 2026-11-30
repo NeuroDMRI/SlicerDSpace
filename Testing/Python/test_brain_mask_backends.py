@@ -972,6 +972,36 @@ class BrainMaskBackendsTest(unittest.TestCase):
         np.testing.assert_array_equal(nib.load(str(self.output)).dataobj, mask_data())
         self.assertEqual(len(self.calls()), 2)
 
+    def test_r92_regenerated_mask_with_equal_voxels_keeps_the_existing_file(self) -> None:
+        """R92: same voxels and affine, only the gzip header differs -> the published mask file is not replaced."""
+        import gzip
+        stamps = iter((111, 222, 333))
+        real_run = brain_mask._run
+
+        def run_with_new_gzip_header(command, env, log):
+            tail = real_run(command, env, log)
+            candidate = Path(command[command.index("--output") + 1])
+            candidate.write_bytes(gzip.compress(gzip.decompress(candidate.read_bytes()), mtime=next(stamps)))
+            return tail
+
+        with patch.object(brain_mask, "_run", run_with_new_gzip_header):
+            first = self.generate()
+            stat = self.output.stat()
+            sha = hashlib.sha256(self.output.read_bytes()).hexdigest()
+            second = self.generate(force=True)
+        self.assertEqual(len(self.calls()), 2)
+        after = self.output.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (stat.st_ino, stat.st_mtime_ns))
+        self.assertEqual(hashlib.sha256(self.output.read_bytes()).hexdigest(), sha)
+        self.assertEqual(second["output"]["sha256"], sha)
+        self.assertEqual(json.loads(self.manifest.read_text(encoding="utf-8"))["output"]["sha256"], sha)
+        self.assertEqual(first["signature"], second["signature"])
+        self.assertEqual(list(self.inputs.glob(".brain-mask-*")), [])
+        # A reuse check on the kept file still passes (the manifest hash equals the file's hash).
+        with patch.object(brain_mask, "_run") as run:
+            self.assertEqual(self.generate()["status"], "reused")
+        run.assert_not_called()
+
     def test_geometry_rejects_wrong_shape_affine_or_four_dimensional_masks(self) -> None:
         shifted = AFFINE.copy()
         shifted[1, 3] += 0.01

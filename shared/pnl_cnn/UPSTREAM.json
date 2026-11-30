@@ -21,7 +21,7 @@
     "inference.py": {
       "upstream_path": "src/pnl_brain_mask/inference.py",
       "upstream_sha256": "db7313dace57ef0461e7818f958652320b44e5335efcb64267123af1793b055a",
-      "sha256": "c533d1ba1a3419a06062ea15f2ab902f3833f491edbe354559750b2e1e823907",
+      "sha256": "2fa2ee7d76e36d352aa6a08b9baa7dd9ee46eb4d766d3375fdb9c33e6f192ec5",
       "patches": [
         "added Apple Silicon Metal (MPS) device selection in select_device",
         "clause-(d) modification comment added as line 1"

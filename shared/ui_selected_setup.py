@@ -702,7 +702,11 @@ def prepare_selected_environment(owner, result=None, *, repair=False, skip_confi
         # R33: the auto-run starts when Run's own preflight would pass: no blocker in the targets that Run sends (the
         # data- and OS-filtered closure). Run uses the same test, so Prepare and Run cannot loop; an OS-skipped
         # Surface postprocess is not in those targets.
-        run_closure = owner._run_closure() if current is not None else None
+        try:
+            run_closure = owner._run_closure() if current is not None else None
+        except Exception as exc:
+            owner.appendLog("[Setup] Auto-run skipped: the run closure failed: " + str(exc))
+            return  # P2-R33guard: no run closure, so no auto-run; the status is already written
         run_targets = tuple(run_closure.targets if run_closure is not None else getattr(current, "targets", ()))
         if (auto_run_after and state == "ready" and current is not None and not pending
                 and not preflight_blockers_for_targets(current, run_targets)):

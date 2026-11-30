@@ -65,6 +65,34 @@ class SubjectReportingTest(unittest.TestCase):
             self.assertEqual(by_path.get(f"05_connectome/{src}/100307_streamline_count.csv"),
                              f"Streamline-count connectome ({src})")
 
+    def test_p2_r105_two_csvs_in_one_source_get_distinct_labels_with_the_product(self) -> None:
+        """P2-R105: a source folder with two CSVs for one product token names the product; one CSV keeps its label."""
+        from shared.reporting import _collect_key_outputs
+
+        files = [{"path": "05_connectome/ukf/100307_streamline_count.csv"},
+                 {"path": "05_connectome/ukf/100307_dense_streamline_count.csv"},
+                 {"path": "05_connectome/csd_act/100307_streamline_count.csv"}]
+        outputs = _collect_key_outputs({"subject_id": "100307"}, {"output_root": "", "files": files})
+        by_path = {item["path"]: item["label"] for item in outputs}
+        self.assertEqual(by_path["05_connectome/ukf/100307_streamline_count.csv"],
+                         "Streamline-count connectome (ukf, streamline_count)")
+        self.assertEqual(by_path["05_connectome/ukf/100307_dense_streamline_count.csv"],
+                         "Streamline-count connectome (ukf, dense_streamline_count)")
+        self.assertEqual(by_path["05_connectome/csd_act/100307_streamline_count.csv"],
+                         "Streamline-count connectome (csd_act)")
+        self.assertEqual(len(set(by_path.values())), len(by_path), by_path)
+
+    def test_p2_r105_review_fix_product_label_strips_the_actual_subject_id_prefix(self) -> None:
+        """P2-R105 review fix: a subject ID with an underscore (``sub_01``) must not leave ``01_`` in the label."""
+        from shared.reporting import _collect_key_outputs
+
+        files = [{"path": "05_connectome/ukf/sub_01_streamline_count.csv"},
+                 {"path": "05_connectome/ukf/sub_01_dense_streamline_count.csv"}]
+        outputs = _collect_key_outputs({"subject_id": "sub_01"}, {"output_root": "", "files": files})
+        labels = sorted(item["label"] for item in outputs)
+        self.assertEqual(labels, ["Streamline-count connectome (ukf, dense_streamline_count)",
+                                  "Streamline-count connectome (ukf, streamline_count)"])
+
     def test_r103_qc_source_folders_have_a_note_and_a_results_label(self) -> None:
         """R103: the per-source QC folders get a specific note and the Results row keeps the source folder."""
         from shared.output_tree_report import _describe_dir

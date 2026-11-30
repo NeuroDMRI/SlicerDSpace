@@ -886,6 +886,19 @@ def _resolve_bundle_input_tractography(
     )
 
 
+def _wma_candidate_rank(root: Path, path: Path) -> tuple:
+    """P2-WMA-order: an OS-independent rank (a path sort is case-sensitive on POSIX, case-insensitive on Windows).
+
+    Shallower path first, then the case-folded relative path, then the raw relative path.
+    """
+
+    try:
+        relative = path.relative_to(root).as_posix()
+    except ValueError:
+        relative = path.as_posix()
+    return (relative.count("/"), relative.casefold(), relative)
+
+
 def _resolve_wma_input_tractography(
     subject_root: Path,
     explicit_path: Optional[Path],
@@ -907,20 +920,15 @@ def _resolve_wma_input_tractography(
 
     layout = subject_layout(subject_root, output_root=output_root)
     excluded_parts = {"saf", "short_association_fibers", "roi_tracking", "bundles", "wma", "wmql", "tractcloud", "tract_cloud_dl"}
-    candidates = sorted(layout.tractography.glob("**/*.vtk"))
-    candidates.extend(sorted(layout.tractography.glob("**/*.vtp")))
-    candidates.extend(sorted(layout.tractography.glob("**/*.tck")))
-    candidates.extend(sorted(layout.stage_cache("03_tractography").glob("**/*.vtk")))
-    candidates.extend(sorted(layout.stage_cache("03_tractography").glob("**/*.vtp")))
-    candidates.extend(sorted(layout.stage_cache("03_tractography").glob("**/*.tck")))
     legacy_tract = layout.outputs / "04_tractography"
+    roots = [layout.tractography, layout.stage_cache("03_tractography")]
     if legacy_tract.is_dir():
-        candidates.extend(sorted(legacy_tract.glob("**/*.vtk")))
-        candidates.extend(sorted(legacy_tract.glob("**/*.vtp")))
-        candidates.extend(sorted(legacy_tract.glob("**/*.tck")))
-    candidates.extend(sorted((subject_root / "tractography").glob("**/*.vtk")))
-    candidates.extend(sorted((subject_root / "tractography").glob("**/*.vtp")))
-    candidates.extend(sorted((subject_root / "tractography").glob("**/*.tck")))
+        roots.append(legacy_tract)
+    roots.append(subject_root / "tractography")
+    candidates = []
+    for root in roots:
+        for suffix in ("vtk", "vtp", "tck"):
+            candidates.extend(sorted(root.glob("**/*." + suffix), key=lambda path, root=root: _wma_candidate_rank(root, path)))
     compatible_name_markers = ("ukf", "wma_input", "wma-input", "org_input", "org-input")
     for path in candidates:
         if not path.is_file():

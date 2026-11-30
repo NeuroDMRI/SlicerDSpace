@@ -162,6 +162,30 @@ class PublishedLayoutTests(unittest.TestCase):
                 self.assertEqual(sorted(p.name for p in layout.fiber_clustering.iterdir()), [folder])
                 shutil.rmtree(layout.fiber_clustering)
 
+    def test_p2_wma_order_shallower_path_wins_and_case_does_not_matter(self) -> None:
+        """P2-WMA-order: the WMA input is ranked by depth, then case-folded path, whatever the OS glob order is."""
+
+        from shared.orchestrator import _resolve_wma_input_tractography
+        layout = self.layout
+        for old in layout.tractography.rglob("*.vtk"):
+            old.unlink()
+        (layout.tractography / "M").mkdir(parents=True, exist_ok=True)
+        for relative in ("S_ukf.vtk", "M/x_ukf.vtk", "B_ukf.vtk", "a_ukf.vtk"):
+            (layout.tractography / relative).write_text("vtk", encoding="utf-8")
+        real_glob = Path.glob
+
+        def reversed_glob(self_path, pattern):  # a different file-system order, as on Windows
+            return iter(sorted(real_glob(self_path, pattern), key=lambda p: str(p).lower(), reverse=True))
+
+        for label, patcher in (("posix", mock.patch.object(Path, "glob", real_glob)),
+                               ("reversed", mock.patch.object(Path, "glob", reversed_glob))):
+            with self.subTest(order=label), patcher:
+                found = _resolve_wma_input_tractography(self.root, None)
+                self.assertEqual(found.name, "a_ukf.vtk")
+        (layout.tractography / "a_ukf.vtk").unlink()
+        (layout.tractography / "B_ukf.vtk").unlink()
+        self.assertEqual(_resolve_wma_input_tractography(self.root, None).name, "S_ukf.vtk")
+
     def test_b2_resume_after_layout_move_republishes_without_rerunning(self) -> None:
         """Resume: the three completion checks read only the stage folder; a finished stage is published again.
 
@@ -635,6 +659,11 @@ class ManifestRecordTests(unittest.TestCase):
                                            bundle_sources={"wma": "all"})
         by_backend = {child["tractography_backend"]: child["bundle_sources"] for child in children}
         self.assertEqual(by_backend, {"ukf": {"wma": "ukf"}, "csd_act": {"wma": "csd_act"}})
+
+    def test_p2_r51agg_aggregate_manifest_records_the_variants_wma_sources(self) -> None:
+        record, _ = self._manifests(targets=("tractography", "wma"), tracking="ukf,csd_act", bundles="wma",
+                                    bundle_sources={"wma": "all"})
+        self.assertEqual(record["bundle_sources"], {"wma": "csd_act,ukf"})
 
 
 class FakeCombo:

@@ -789,12 +789,15 @@ def _bundle_files(folder: Path, pattern: str) -> list[Path]:
     return sorted(folder.glob(pattern)) + sorted(folder.glob("*/" + pattern))
 
 
-def _migrate_qc_from_stage_caches(layout: SubjectIOLayout, subject_id: str) -> dict[str, Path]:
-    from shared.qc_text_summary import write_qc_text_summaries
+def _migrate_qc_from_stage_caches(
+    layout: SubjectIOLayout, subject_id: str, all_paths: Optional[dict[str, list[Path]]] = None
+) -> dict[str, Path]:
+    from shared.qc_text_summary import published_source_for_task, qc_summary_path_for_task, write_qc_text_summaries
 
     task_records: list[dict[str, Any]] = []
     # Check latest orchestration manifest first if present
     manifest_tasks: dict[str, dict[str, Any]] = {}
+    manifest_task_lists: dict[str, list[dict[str, Any]]] = {}  # newest manifest first
     run_name: Optional[str] = None
     if layout.run_metadata.is_dir():
         manifests = sorted(
@@ -811,33 +814,54 @@ def _migrate_qc_from_stage_caches(layout: SubjectIOLayout, subject_id: str) -> d
             for t in data.get("tasks") or []:
                 if isinstance(t, dict) and t.get("name"):
                     manifest_tasks.setdefault(str(t["name"]), t)
+                    manifest_task_lists.setdefault(str(t["name"]), []).append(t)
 
     def maybe_add(task_name: str, check_files: list[Path], qc_patterns: tuple[Path, ...] = ()) -> None:
         existing_outputs = [p for p in check_files if p.is_file()]
         if not existing_outputs:
             return
-        m_task = manifest_tasks.get(task_name, {})
-        qc_path = None
-        for qp in qc_patterns:
-            if qp.is_file():
-                qc_path = qp
-                break
-        if qc_path is None and m_task.get("qc_path") and Path(str(m_task["qc_path"])).is_file():
-            qc_path = Path(str(m_task["qc_path"]))
-        status = str(m_task.get("status") or "completed")
-        if status in {"planned", "will_run", "blocked"}:
-            status = "completed"
-        task_records.append(
-            {
-                "name": task_name,
-                "status": status,
-                "reason": m_task.get("reason") or "",
-                "runtime_seconds": m_task.get("runtime_seconds"),
-                "regional_statistics": m_task.get("regional_statistics"),
-                "qc_path": qc_path,
-                "outputs": {str(i): p.as_posix() for i, p in enumerate(existing_outputs)},
-            }
-        )
+        # P2-R103b: one record per tracking-source subfolder (``None`` = the old flat files), not one merged record.
+        groups: dict[Optional[str], list[Path]] = {}
+        for p in existing_outputs:
+            groups.setdefault(published_source_for_task(task_name, {"0": p.as_posix()}), []).append(p)
+        for source, group_files in groups.items():
+            if source is None:
+                m_task = manifest_tasks.get(task_name, {})
+                candidates = [qp for qp in qc_patterns if qp.is_file()]
+                qc_path = candidates[0] if candidates else None
+            else:
+                # The migration runs at every run start: never replace the text the source's own run wrote, and
+                # take QC json and status only from what belongs to this source.
+                existing_text = qc_summary_path_for_task(layout.qc, task_name, source)
+                if existing_text is not None and existing_text.is_file():
+                    continue
+                m_task = next(
+                    (t for t in manifest_task_lists.get(task_name, [])
+                     if published_source_for_task(task_name, t.get("outputs")) == source),
+                    {},
+                )
+                qc_path = next(
+                    (qp for qp in qc_patterns if qp.is_file()
+                     and any(part == source or part.endswith("__" + source)
+                             for part in qp.relative_to(layout.cache_stages).parts[:-1])),
+                    None,
+                )
+            if qc_path is None and m_task.get("qc_path") and Path(str(m_task["qc_path"])).is_file():
+                qc_path = Path(str(m_task["qc_path"]))
+            status = str(m_task.get("status") or "completed")
+            if status in {"planned", "will_run", "blocked"}:
+                status = "completed"
+            task_records.append(
+                {
+                    "name": task_name,
+                    "status": status,
+                    "reason": m_task.get("reason") or "",
+                    "runtime_seconds": m_task.get("runtime_seconds"),
+                    "regional_statistics": m_task.get("regional_statistics"),
+                    "qc_path": qc_path,
+                    "outputs": {str(i): p.as_posix() for i, p in enumerate(group_files)},
+                }
+            )
 
     sc = layout.cache_stages
     maybe_add(
@@ -951,6 +975,7 @@ def _migrate_qc_from_stage_caches(layout: SubjectIOLayout, subject_id: str) -> d
         subject_id=subject_id,
         run_name=run_name,
         subject_root=layout.subject_root,
+        all_paths=all_paths,
     )
 
 
@@ -1274,14 +1299,15 @@ def migrate_subject_output_tree(
             published[f"connectome:{dest.name}"] = dest
 
     _refresh_microstructure_manifest_flags(layout, roi_csv=published.get("microstructure_roi_csv") if isinstance(published.get("microstructure_roi_csv"), Path) else None)
-    qc_written = _migrate_qc_from_stage_caches(layout, subject_id)
+    qc_all: dict[str, list[Path]] = {}
+    qc_written = _migrate_qc_from_stage_caches(layout, subject_id, all_paths=qc_all)
     for k, qpath in qc_written.items():
         published[f"qc:{k}"] = qpath
 
     for top in CANONICAL_OUTPUT_TOP_DIRS:
         if (outputs / top).is_dir():
             _remove_empty_dirs(outputs / top, stop_at=outputs)
-    return {"subject_id": subject_id, "published": published, "qc": qc_written}
+    return {"subject_id": subject_id, "published": published, "qc": qc_written, "qc_all": qc_all}
 
 
 def materialize_canonical_output_tree(

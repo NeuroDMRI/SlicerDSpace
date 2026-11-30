@@ -133,13 +133,20 @@ def _run_locked(config, *, layout, name, log=None):
     _archive_existing_run_records(layout, name)
     planned = plan(config)
     destination = layout.run_metadata / f"{name}_orchestration_manifest.json"
+    recorded_sources = _recorded_bundle_sources(config)
+    if recorded_sources.get("wma") == "all":
+        # P2-R51agg: the aggregate records the variants' effective WMA sources, not ``all`` (children are unchanged).
+        effective = {_recorded_bundle_sources(child).get("wma") for child in variants(config) if "wma" in child.targets}
+        effective.discard(None)
+        if effective:
+            recorded_sources["wma"] = ",".join(sorted(effective))
     tasks, children = [], []
     started = time.monotonic()
     payload = dict(kind="slicerddsurfer_product_orchestration", version=1, subject_id=config.subject_id,
                    subject_root=str(config.subject_root.resolve()), output_root=str(layout.outputs), run_name=name,
                    targets=list(planned.targets), tractography_backends=list(algorithms(config.tractography_backend)),
                    bundle_tractography_backend=config.bundle_tractography_backend,
-                   bundle_sources=_recorded_bundle_sources(config),
+                   bundle_sources=recorded_sources,
                    bundle_backends=list(_normalize_bundle_backends(config.bundle_backend)),
                    closure={"required_by": {key: list(value) for key, value in config.target_required_by.items()}},
                    preflight_blocked_by_backend=config.preflight_blocked_by_backend,

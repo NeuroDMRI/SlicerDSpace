@@ -330,8 +330,13 @@ def write_qc_text_summaries(
     run_name: Optional[str] = None,
     subject_root: Optional[Path] = None,
     cache_root: Optional[Path] = None,
+    all_paths: Optional[dict[str, list[Path]]] = None,
 ) -> dict[str, Path]:
-    """Write concise ``.txt`` QC summaries for all executed or reused tasks."""
+    """Write concise ``.txt`` QC summaries for all executed or reused tasks.
+
+    The returned map keeps one path per task name (the first one written). P2-R103a: a task that ran for several
+    tracking sources writes one text per source; pass ``all_paths`` to receive every path per task name.
+    """
 
     effective_cache_root = cache_root
     if effective_cache_root is None:
@@ -360,5 +365,9 @@ def write_qc_text_summaries(
         )
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(content, encoding="utf-8")
-        written[task_name] = target_path
+        written.setdefault(task_name, target_path)
+        if all_paths is not None:
+            paths = all_paths.setdefault(task_name, [])
+            if target_path not in paths:
+                paths.append(target_path)
     return written

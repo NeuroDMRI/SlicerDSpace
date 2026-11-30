@@ -184,6 +184,28 @@ class CanonicalOutputRedesignTest(unittest.TestCase):
             self.assertIn("wma supplied", (qc_root / "04_bundles" / "fiber_clustering" / "supplied.txt").read_text(encoding="utf-8"))
             self.assertFalse((qc_root / "05_connectome" / "streamline_count.txt").exists())
 
+    def test_p2_r103a_a_task_with_two_tracking_sources_records_both_qc_text_paths(self) -> None:
+        """P2-R103a: ``written[task]`` keeps the primary (first) path and ``all_paths`` lists every per-source path."""
+
+        from shared.qc_text_summary import write_qc_text_summaries
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "100307"
+            out = root / "outputs"
+            qc_root = out / "06_qc"
+            tasks = [
+                SimpleNamespace(name="connectome.streamline_count", status="completed", reason=f"from {src}", qc_path=None,
+                                outputs={"matrix": str(out / f"05_connectome/{src}/100307_streamline_count.csv")})
+                for src in ("csd_act", "ukf")
+            ]
+            all_paths: dict = {}
+            written = write_qc_text_summaries(qc_root, tasks, subject_id="100307", subject_root=root, all_paths=all_paths)
+
+            csd = qc_root / "05_connectome" / "csd_act" / "streamline_count.txt"
+            ukf = qc_root / "05_connectome" / "ukf" / "streamline_count.txt"
+            self.assertEqual(written["connectome.streamline_count"], csd)
+            self.assertEqual(all_paths["connectome.streamline_count"], [csd, ukf])
+
     def test_orchestrate_emits_flat_symlink_free_deliverables_and_isolates_cache(self) -> None:
         from shared import ProductOrchestratorConfig, run_subject_products, subject_layout
         from test_product_orchestrator import _write_valid_raw_subject

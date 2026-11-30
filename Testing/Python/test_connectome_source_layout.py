@@ -508,6 +508,92 @@ class ArchiveAndMigrationTests(unittest.TestCase):
         self.assertIn("connectome.streamline_count", written)
         self.assertTrue(Path(written["connectome.streamline_count"]).is_file())
 
+    def test_p2_r103b_qc_migration_writes_one_record_per_source_subfolder(self) -> None:
+        """P2-R103b: an old run with two source subfolders migrates to two QC records, not one merged record."""
+
+        for src in ("csd_act", "ukf"):
+            stage = self.layout.stage_cache("05_connectome") / f"r__{src}"
+            stage.mkdir(parents=True)
+            (stage / f"{SID}-connectome-streamline_count_qc.json").write_text(
+                f'{{"status": "completed", "node_count": 2, "edge_count": 1, "tag": "{src}"}}\n', encoding="utf-8")
+            published = self.layout.connectome / src
+            published.mkdir(parents=True)
+            (published / f"{SID}_streamline_count.csv").write_text("source_node,target_node,streamline_count\n10,20,1\n",
+                                                                     encoding="utf-8")
+        all_paths: dict = {}
+        _migrate_qc_from_stage_caches(self.layout, SID, all_paths=all_paths)
+        qc_root = self.layout.qc / "05_connectome"
+        for src in ("csd_act", "ukf"):
+            text = qc_root / src / "streamline_count.txt"
+            self.assertTrue(text.is_file(), text)
+            self.assertIn(src, text.read_text(encoding="utf-8"))
+        self.assertEqual(len(all_paths["connectome.streamline_count"]), 2)
+
+    # ---- P2-R103b review fix: the migration runs at every run start, so it must not write wrong data ----
+
+    def _publish_csv(self, source: str, product: str = "streamline_count") -> Path:
+        published = self.layout.connectome / source
+        published.mkdir(parents=True, exist_ok=True)
+        csv = published / f"{SID}_{product}.csv"
+        csv.write_text("source_node,target_node,value\n10,20,1\n", encoding="utf-8")
+        return csv
+
+    def _stage_qc(self, relative: str, name: str, **payload) -> None:
+        folder = self.layout.stage_cache("05_connectome") / relative
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(json.dumps({"status": "completed", **payload}) + "\n", encoding="utf-8")
+
+    def _qc_text(self, source: str, product: str = "streamline_count") -> str:
+        return (self.layout.qc / "05_connectome" / source / f"{product}.txt").read_text(encoding="utf-8")
+
+    def test_p2_r103b_fix_sift2_qc_in_the_metric_subfolder_matches_its_own_source(self) -> None:
+        for src, edges in (("csd_act", 10), ("ukf", 11)):
+            self._stage_qc(f"cmp__{src}/sift2_weighted_streamline_count",
+                           f"{SID}-connectome-sift2_weighted_streamline_count_qc.json", edge_count=edges)
+            self._publish_csv(src, "sift2_weighted")
+        _migrate_qc_from_stage_caches(self.layout, SID)
+        self.assertIn("edge_count: 10", self._qc_text("csd_act", "sift2_weighted"))
+        self.assertIn("edge_count: 11", self._qc_text("ukf", "sift2_weighted"))
+
+    def test_p2_r103b_fix_a_run_named_like_a_source_does_not_match_by_substring(self) -> None:
+        for src in ("csd_act", "ukf"):
+            self._stage_qc(f"ukf__{src}", f"{SID}-connectome-streamline_count_qc.json", tag=src)
+            self._publish_csv(src)
+        _migrate_qc_from_stage_caches(self.layout, SID)
+        self.assertIn("tag: csd_act", self._qc_text("csd_act"))
+        self.assertIn("tag: ukf", self._qc_text("ukf"))
+
+    def test_p2_r103b_fix_a_shared_stage_folder_gives_no_borrowed_metrics(self) -> None:
+        self._stage_qc("Test1", f"{SID}-connectome-streamline_count_qc.json", tag="csd_act")
+        for src in ("csd_act", "ukf"):
+            self._publish_csv(src)
+        _migrate_qc_from_stage_caches(self.layout, SID)
+        self.assertNotIn("tag:", self._qc_text("ukf"))
+
+    def test_p2_r103b_fix_an_existing_per_source_text_is_not_rewritten(self) -> None:
+        own = self.layout.qc / "05_connectome" / "ukf" / "streamline_count.txt"
+        own.parent.mkdir(parents=True)
+        own.write_text("OWN RUN TEXT\n", encoding="utf-8")
+        for src in ("csd_act", "ukf"):
+            self._publish_csv(src)
+        _migrate_qc_from_stage_caches(self.layout, SID)
+        self.assertEqual(own.read_text(encoding="utf-8"), "OWN RUN TEXT\n")
+        self.assertTrue(self._qc_text("csd_act"))
+
+    def test_p2_r103b_fix_status_comes_from_each_sources_own_task(self) -> None:
+        self.layout.run_metadata.mkdir(parents=True, exist_ok=True)
+        for run, src, status, mtime in (("r_ukf", "ukf", "completed", 1_000_000_000), ("r_csd", "csd_act", "skipped", 1_000_000_100)):
+            csv = self._publish_csv(src)
+            manifest = self.layout.run_metadata / f"{run}_orchestration_manifest.json"
+            manifest.write_text(json.dumps({"run_name": run, "tasks": [
+                {"name": "connectome.streamline_count", "status": status, "reason": f"own {src}",
+                 "outputs": {"matrix_path": csv.as_posix()}}]}) + "\n", encoding="utf-8")
+            os.utime(manifest, (mtime, mtime))
+        _migrate_qc_from_stage_caches(self.layout, SID)
+        self.assertIn("Status: completed", self._qc_text("ukf"))
+        self.assertIn("own ukf", self._qc_text("ukf"))
+        self.assertIn("Status: skipped", self._qc_text("csd_act"))
+
 
 if __name__ == "__main__":
     unittest.main()

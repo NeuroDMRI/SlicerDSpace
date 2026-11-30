@@ -478,10 +478,10 @@ the known flaky b3. Decide by 14 December 2026.
 
 | Source | Label | Item | Proposed fix |
 |---|---|---|---|
-| Opus (M batch) P2 | P2 | R103: `written[task_name]` in the QC text writer keeps only the last per-source path, so a task with two tracking sources records one QC text path. | Keep a list (or map by source) of written paths per task. |
-| Opus (M batch) P2 | P2 | R103: the QC migration of an old run merges all source subfolders into one task record. | Migrate one record per source subfolder. |
-| Opus (M batch) P2 | P2 | R105: a source folder with several connectome CSVs gives key-output rows with the same label. | Add the product name to the row label when a source has more than one CSV. |
-| Windows fix agent (M batch) | P2 | `_resolve_wma_input_tractography` (`shared/orchestrator.py`) globs `**/*.vtk`, sorts the paths and takes the first UKF match; the sort is case-sensitive on POSIX and case-insensitive on Windows, so with several candidates the discovered file differs by OS. | Rank candidates by an explicit rule (e.g. newest, or the canonical tractography folder first), not by path sort. |
+| Opus (M batch) P2 | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): QC text writer keeps every per-source path of a task. Test(s) named `test_p2_*`. Original item: R103: `written[task_name]` in the QC text writer keeps only the last per-source path, so a task with two tracking sources records one QC text path. | Done. |
+| Opus (M batch) P2 | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): QC migration writes one record per tracking-source subfolder; migration never rewrites a per-source text and matches QC/status to the source exactly. Test(s) named `test_p2_*`. Original item: R103: the QC migration of an old run merges all source subfolders into one task record. | Done. |
+| Opus (M batch) P2 | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): key-output connectome rows name the product when a source has several CSVs; strip the actual subject ID prefix from the product label. Test(s) named `test_p2_*`. Original item: R105: a source folder with several connectome CSVs gives key-output rows with the same label. | Done. |
+| Windows fix agent (M batch) | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): rank WMA input candidates by depth, case-folded path, raw path (OS independent). Test(s) named `test_p2_*`. Original item: `_resolve_wma_input_tractography` (`shared/orchestrator.py`) globs `**/*.vtk`, sorts the paths and takes the first UKF match; the sort is case-sensitive on POSIX and case-insensitive on Windows, so with several candidates the discovered file differs by OS. | Done. |
 
 ## 30 November 2026: backlog decision-row batch, 9 rows fixed and 3 closed (Opus + Codex)
 
@@ -494,5 +494,21 @@ on all 6 jobs, no new failing ID except the known flaky b3. Decide by 14 Decembe
 
 | Source | Label | Item | Proposed fix |
 |---|---|---|---|
-| Opus (D batch) P2 | P2 | R33: `owner._run_closure()` in `record_readiness` (`shared/ui_selected_setup.py`) is not guarded; an exception there skips the auto-run decision after the status is written. | Catch the error and treat it as "do not auto-run". |
-| Opus (D batch) P2 | P2 | R51: the aggregate multi-variant manifest still records `wma: all` (each child records its own source); no reader uses the field today. | Record per-variant sources in the aggregate, or drop the WMA entry there. |
+| Opus (D batch) P2 | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): a failing owner._run_closure() in record_readiness means no auto-run; assert the closure raised, log the skipped auto-run. Test(s) named `test_p2_*`. Original item: R33: `owner._run_closure()` in `record_readiness` (`shared/ui_selected_setup.py`) is not guarded; an exception there skips the auto-run decision after the status is written. | Done. |
+| Opus (D batch) P2 | Fixed | **Fixed** (30 November 2026, batch `fix/backlog-p2-batch`, run 46350444751 vs main baseline 46340390050 (tree of main 266c5031)): aggregate multi-variant manifest records the variants' effective WMA sources. Test(s) named `test_p2_*`. Original item: R51: the aggregate multi-variant manifest still records `wma: all` (each child records its own source); no reader uses the field today. | Done. |
+
+## 30 November 2026: backlog P2 batch, 6 rows fixed (Opus + Codex)
+
+Scope: branch `fix/backlog-p2-batch` (the 6 P2 rows added by the M and D batches; one test per row that fails
+before the fix). Codex 2 P1 and Opus 1 P1 on the R103b QC migration (it runs at every run start and rewrote correct
+per-source texts with another source's metrics or status) were fixed in the one fix round: an existing per-source text
+is never rewritten, a QC json and a manifest task match a source exactly, no fallback for an unmatched source. Opus
+P2s fixed in the same round: R105 product label strips the real subject ID; the R33 guard test proves the closure
+raised and the skip is logged. Matrix run 46350444751 vs baseline 46340390050 (same tree as main 266c5031): prune 0,
+full-install steps pass on all 6 jobs, no new failing ID except the known flaky workspace_lock. Decide by 14 December 2026.
+
+| Source | Label | Item | Proposed fix |
+|---|---|---|---|
+| Opus (P2 batch) P2 | P2 | R51agg (`shared/multi_tracking.py` ~139): if a child keeps `wma` and records `all` (a SAF child, or a supplied WMA file), the aggregate can read `all,csd_act`; no reader exists today. | Skip `all` values when joining the children's sources. |
+| Opus (P2 batch) P2 | P2 | R103a/b (`shared/io_layout.py`): `published["qc:<task>"]` now points at the flat legacy text when flat files exist, not at a source text; only tests read it today. | Prefer a per-source text for `qc:<task>` when one exists. |
+| Opus (P2 batch) P2 | P2 | `test_p2_wma_order_*` (`Testing/Python/test_b2_bundle_source.py`): the "reversed glob" subtest patches `Path.glob`, but the code re-sorts, so it does not simulate a case-insensitive sort; only the depth/case-fold assertions test the rule. | Drop the subtest or test `_wma_candidate_rank` directly against a case-insensitive order. |

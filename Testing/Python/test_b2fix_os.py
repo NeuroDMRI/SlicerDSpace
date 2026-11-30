@@ -221,7 +221,7 @@ class PrepareReadinessTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def prepare(self, lang="en", requests=(), job=None, blocked_targets=(), run_targets=("validation",),
-                os_filtered_run=None, **kwargs):
+                os_filtered_run=None, closure_error=None, **kwargs):
         from Testing.Python.test_selected_setup import result
         from shared.target_closure import expand_closure
         from shared.ui_selected_setup import prepare_selected_environment
@@ -235,6 +235,18 @@ class PrepareReadinessTest(unittest.TestCase):
         if os_filtered_run is not None:
             owner._os_filtered_run = os_filtered_run  # R35: a real widget's method, not a Mock's
         owner._onboardingLanguage = lang
+        if closure_error is not None:
+            closure = owner._run_closure.return_value
+
+            self.closure_raised = 0
+
+            def failing_after_status_is_written():  # earlier callers (the setup plan) still get the closure
+                if any(self.temp.glob("setup-history/*/result.json")):
+                    self.closure_raised += 1
+                    raise closure_error
+                return closure
+
+            owner._run_closure.side_effect = failing_after_status_is_written
         context, _ = self.harness.run_preparation(owner, report)
         self.requests = mock.Mock(return_value=list(requests))
         with context, mock.patch("shared.setup_selftest.requests_for_report", self.requests), \
@@ -258,6 +270,14 @@ class PrepareReadinessTest(unittest.TestCase):
         self.prepare(auto_run_after=True, blocked_targets=("surface_postprocess", "validation"))
         self.assertEqual(self.record["status"], "ready")
         self.auto_run.assert_not_called()
+
+    def test_p2_r33guard_a_failing_run_closure_means_no_auto_run_and_no_exception(self):
+        """P2-R33guard: ``owner._run_closure()`` raising must not escape ``record_readiness``; no auto-run starts."""
+        owner = self.prepare(auto_run_after=True, closure_error=RuntimeError("closure failed"))
+        self.assertGreaterEqual(self.closure_raised, 1)  # the closure really raised inside record_readiness
+        self.assertEqual(self.record["status"], "ready")  # the status was already written
+        self.auto_run.assert_not_called()
+        self.assertTrue(any("closure failed" in str(call.args[0]) for call in owner.appendLog.call_args_list))
 
     def test_b2fix_os_F2_ready_needs_the_functional_self_test_also_with_os_blocked_rows(self):
         """F2 (Opus P1-2): functional_check used the raw count and skipped the self-test; a failed test is not ready."""

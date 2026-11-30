@@ -369,17 +369,27 @@ def _collect_key_outputs(manifest: dict[str, Any], output_tree: dict[str, Any], 
     # R105: one row per tracking source (05_connectome/<source>/), not only the first file found.
     def add_per_source(label: str, source: str, token: str) -> None:
         flat_listed = False
-        for path in file_paths:
-            if token not in path:
-                continue
-            parts = Path(path).parts
-            folder = parts[parts.index("05_connectome") + 1] if "05_connectome" in parts[:-2] else ""
+        matched = [(path, Path(path).parts) for path in file_paths if token in path]
+        folders = [parts[parts.index("05_connectome") + 1] if "05_connectome" in parts[:-2] else "" for _, parts in matched]
+        for (path, parts), folder in zip(matched, folders):
             if not folder:
                 # A legacy flat file is listed once and does not stop the scan before the source folders.
                 if flat_listed:
                     continue
                 flat_listed = True
-            add(path, f"{label} ({folder})" if folder else label, source)
+                add(path, label, source)
+                continue
+            # P2-R105: a source folder with several CSVs for this token names the product, so labels stay unique.
+            if folders.count(folder) > 1:
+                stem = Path(parts[-1]).stem
+                subject_prefix = f"{manifest.get('subject_id')}_"
+                if manifest.get("subject_id") and stem.startswith(subject_prefix):
+                    product = stem[len(subject_prefix):]
+                else:
+                    product = stem.split("_", 1)[1] if "_" in stem else stem
+                add(path, f"{label} ({folder}, {product})", source)
+            else:
+                add(path, f"{label} ({folder})", source)
 
     add_per_source("Streamline-count connectome", "connectome", "_streamline_count.csv")
     add_per_source("SIFT2-weighted connectome", "connectome", "_sift2_weighted.csv")

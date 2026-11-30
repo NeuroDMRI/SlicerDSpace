@@ -698,10 +698,14 @@ def prepare_selected_environment(owner, result=None, *, repair=False, skip_confi
             "请重启 Slicer 后再运行分析。" if pending else "自动准备已结束，仍有依赖需要处理。"))
         if current and state == "blocked":
             owner._show_environment_results_dialog(current)
-        # b2-os F1: the auto-run uses the raw count, which the Run filter does not change. An OS block alone
-        # (counted only by the discounted "ready" label) never clicks Run again, so Prepare and Run cannot loop.
-        if (auto_run_after and state == "ready" and current is not None and current.blocker_count == 0
-                and not pending):
+        from shared.ui_run_controller import preflight_blockers_for_targets
+        # R33: the auto-run starts when Run's own preflight would pass: no blocker in the targets that Run sends (the
+        # data- and OS-filtered closure). Run uses the same test, so Prepare and Run cannot loop; an OS-skipped
+        # Surface postprocess is not in those targets.
+        run_closure = owner._run_closure() if current is not None else None
+        run_targets = tuple(run_closure.targets if run_closure is not None else getattr(current, "targets", ()))
+        if (auto_run_after and state == "ready" and current is not None and not pending
+                and not preflight_blockers_for_targets(current, run_targets)):
             _schedule_auto_run(owner)
 
     ZH_TITLES = {"backend_sources": "准备算法源码", "python_packages": "安装 Python 依赖", "model_assets": "下载并校验模型资源",

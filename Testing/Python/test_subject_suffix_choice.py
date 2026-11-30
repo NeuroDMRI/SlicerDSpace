@@ -328,6 +328,22 @@ class ChooseSubjectTest(SubjectChoiceCase):
         self.assertEqual(nested("3167"), self.out / "3167")
         self.assertEqual(nested("3167_2"), self.out / "3167" / "3167_2")
 
+    def test_r28_with_a_base_id_the_suffixed_subject_goes_beside_the_base_folder(self) -> None:
+        from shared.input_import import subject_root_rule
+
+        for text in (self.out / "3167", self.out / "3167" / "outputs", self.out / "3167" / "output",
+                     self.out / "3167_2", self.out / "3167_2" / "outputs"):
+            with self.subTest(text=str(text)):
+                rule = subject_root_rule(str(text), "", base_id="3167")
+                self.assertEqual(rule("3167"), self.out / "3167")
+                self.assertEqual(rule("3167_2"), self.out / "3167_2")
+                self.assertEqual(rule("3167_3"), self.out / "3167_3")
+        # An Output Folder that is not the subject folder keeps the rule.
+        rule = subject_root_rule(str(self.out), "", base_id="3167")
+        self.assertEqual(rule("3167_2"), self.out / "3167_2")
+        other = subject_root_rule(str(self.out / "study"), "", base_id="3167")
+        self.assertEqual(other("3167_2"), self.out / "study" / "3167_2")
+
 
 class IntentMarkerTest(SubjectChoiceCase):
     def test_d3_2_prepare_inputs_writes_the_intent_marker_without_the_mask(self) -> None:
@@ -650,6 +666,36 @@ class JobChoiceTest(SubjectChoiceCase):
             result = execute_request(request)
         self.assertEqual((result["subject_choice"]["subject_id"], result["subject_choice"]["decision"]),
                          ("3167", "new"))
+
+    def test_r28_fix1_the_output_rule_follows_the_beside_folder(self) -> None:
+        from shared.prepare_inputs_cli import execute_request
+
+        named = self.out / "3167"
+        first = self.request("prepare", write_nifti(self.tmp / "b", fill=2.0), "nifti")
+        first["subject_choice"]["output_dir"] = str(named)
+        self.assertEqual(execute_request(first)["subject_choice"]["subject_id"], "3167")
+        report = self.out / "3167_2" / "outputs" / "00_run_metadata" / "environment" / "environment_doctor.json"
+        report.parent.mkdir(parents=True)
+        report.write_text("{}")
+        second = self.request("prepare", write_nifti(self.tmp / "a"), "nifti")
+        second["subject_choice"]["output_dir"] = str(named)
+        # Only the environment report sits in 3167_2: it is unused, not data.
+        self.assertEqual(execute_request(second)["subject_choice"]["subject_id"], "3167_2")
+
+    def test_r28_fix2_a_base_id_with_a_separator_stays_in_the_one_folder(self) -> None:
+        from shared.input_import import subject_root_rule
+
+        rule = subject_root_rule(str(self.out / "site_3167"), "", base_id="site/3167")
+        self.assertEqual(rule("site/3167_2"), self.out / "site_3167_2")
+        self.assertEqual(rule("site/3167"), self.out / "site_3167")
+
+    def test_r28_fix3_a_year_like_suffix_is_not_a_subject_suffix(self) -> None:
+        from shared.input_import import subject_root_rule
+
+        rule = subject_root_rule(str(self.out / "S1_2024"), "", base_id="S1")
+        self.assertEqual(rule("S1"), self.out / "S1_2024" / "S1")
+        beside = subject_root_rule(str(self.out / "S1_99"), "", base_id="S1")
+        self.assertEqual(beside("S1_2"), self.out / "S1_2")
 
     def test_d3_1_fe3_a_reused_series_import_is_validated_and_an_invalid_one_drops_the_receipt(self) -> None:
         from shared.prepare_inputs_cli import execute_request

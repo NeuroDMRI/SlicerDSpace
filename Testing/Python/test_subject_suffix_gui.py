@@ -217,6 +217,33 @@ class ThreadPathTest(GuiCase):
         self.assertEqual((node.subjectId, node.inputDirectory), ("ABC", (self.out / "ABC").as_posix()))
         self.assertEqual(widget._subjectIdSuffixState["base"], "ABC")
 
+    def test_r28_an_output_folder_named_after_the_subject_moves_beside_it(self) -> None:
+        for tail in ("", "outputs"):
+            with self.subTest(tail=tail):
+                out = self.tmp / ("o" + tail)
+                widget = self.widget()
+                node = widget._parameterNode
+                node.outputDirectory = str(out / "3167" / tail) if tail else str(out / "3167")
+                self.set_nifti(write_nifti(self.tmp / ("a" + tail)))
+                self.import_now(widget)
+                self.assertEqual(node.inputDirectory, (out / "3167").as_posix())
+                self.set_nifti(write_nifti(self.tmp / ("b" + tail), fill=2.0))
+                self.import_now(widget)
+                self.assertEqual(node.inputDirectory, (out / "3167_2").as_posix())
+                self.assertFalse((out / "3167" / "3167_2").exists())
+                moved = str(out / "3167_2" / tail) if tail else str(out / "3167_2")
+                self.assertEqual(node.outputDirectory, moved)
+                self.assertEqual(widget._subjectIdSuffixState,
+                                 {"base": "3167", "effective": "3167_2", "output": moved})
+                self.set_nifti(write_nifti(self.tmp / ("c" + tail), fill=3.0))
+                self.import_now(widget)
+                self.assertEqual(node.subjectId, "3167_3")
+                self.assertEqual(node.inputDirectory, (out / "3167_3").as_posix())
+                self.set_nifti(self.tmp / ("a" + tail) / "dwi.nii.gz")  # the original input: back to the base ID
+                self.import_now(widget)
+                self.assertEqual(node.subjectId, "3167")
+                self.assertEqual(node.outputDirectory, str(out / "3167" / tail) if tail else str(out / "3167"))
+
     def test_d3_3_a_changed_output_folder_drops_the_state(self) -> None:
         widget = self.widget()
         self.set_nifti(write_nifti(self.tmp / "a"))

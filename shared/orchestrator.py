@@ -737,8 +737,19 @@ def _primary_tractography_backend(config: ProductOrchestratorConfig) -> str:
 def _recorded_bundle_sources(config: ProductOrchestratorConfig) -> dict:
     """Batch 2 item 5: the explicit bundle sources for the manifests (``{}`` means every source is ``auto``)."""
 
-    from shared.bundle_sources import explicit_sources
-    return explicit_sources(config.bundle_sources)
+    from shared.bundle_sources import TARGETS, explicit_sources
+    # R51: only an algorithm whose target runs here is recorded.
+    recorded = {algorithm: source for algorithm, source in explicit_sources(config.bundle_sources).items()
+                if TARGETS[algorithm] in config.targets}
+    backend = str(config.tractography_backend or "").strip().lower()
+    single = bool(backend) and "," not in backend and config.wma_input_tractography is None and backend != "saf"
+    if single and recorded.get("wma") == "all":
+        # R51: ``all`` in one tracking variant is that variant's own source (same name as ``wma_publish_source``).
+        recorded["wma"] = backend
+    elif single and "wma" in config.targets and "wma" not in recorded and backend == "ukf":
+        # R51 review: WMA on ``auto`` reads UKF, so a UKF run or child records ``ukf`` (the effective source).
+        recorded["wma"] = "ukf"
+    return recorded
 
 
 def _wma_on_selected_source(config: ProductOrchestratorConfig) -> bool:

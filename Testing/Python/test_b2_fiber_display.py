@@ -301,6 +301,44 @@ class _Logic(module_logic.SharedLogicMixin):
         pass
 
 
+class ReadTractModelFileTest(unittest.TestCase):
+    """R83: Slicer 5.10+ ``loadNodeFromFile`` returns the node, raises on failure and has no ``returnNode``."""
+
+    def _read(self, loader, path):
+        fake = SimpleNamespace(util=SimpleNamespace(loadNodeFromFile=loader),
+                               vtkMRMLStorageNode=SimpleNamespace(CoordinateSystemRAS=0, CoordinateSystemLPS=1))
+        logs = []
+
+        class Logic(module_logic.SharedLogicMixin):
+            def log(self, message):
+                logs.append(message)
+
+        with patch.object(module_logic, "slicer", fake), \
+                patch("shared.result_scene.tract_file_coordinate_system", return_value="LPS"):
+            return Logic()._read_tract_model_file(Path(path), "tract"), logs
+
+    def test_r83_reads_the_node_the_loader_returns(self) -> None:
+        node = Mock()
+        calls = []
+
+        def loader(path, kind, properties=None):  # the 5.10+ signature: no returnNode
+            calls.append((path, kind, properties))
+            return node
+
+        result, _ = self._read(loader, "/r/x.vtp")
+        self.assertIs(result, node)
+        self.assertEqual(calls, [("/r/x.vtp", "ModelFile", {"coordinateSystem": 1})])
+        node.SetName.assert_called_once_with("tract")
+
+    def test_r83_a_loader_that_raises_is_the_failure_path(self) -> None:
+        def loader(path, kind, properties=None):
+            raise RuntimeError("boom")
+
+        result, logs = self._read(loader, "/r/x.vtp")
+        self.assertIsNone(result)
+        self.assertTrue(any("boom" in text for text in logs))
+
+
 @unittest.skipIf(np is None, "numpy/VTK/nibabel required (run with PythonSlicer)")
 class NativeFiberLoaderTest(unittest.TestCase):
     """Fallback path when SlicerDMRI is NOT installed: core vtkMRMLModelNode + DEC RGB direction colouring."""
@@ -325,7 +363,7 @@ class NativeFiberLoaderTest(unittest.TestCase):
             storage = _Storage(path)  # the reader gives the node a storage node that points at the file it read
             self.scene.storage_nodes.append(storage)
             node.storage.append(storage)
-            return True, node
+            return node  # R83: the ModelFile return form of Slicer 5.10+
 
         self.fake = SimpleNamespace(
             mrmlScene=self.scene,
@@ -540,7 +578,7 @@ class SlicerDMRIFiberLoaderTest(unittest.TestCase):
             storage = _Storage(path)
             self.scene.storage_nodes.append(storage)
             node.storage.append(storage)
-            return True, node
+            return (True, node) if kind == "FiberBundleFile" else node
 
         self.fake = SimpleNamespace(
             mrmlScene=self.scene,

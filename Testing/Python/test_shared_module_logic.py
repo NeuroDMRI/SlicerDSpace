@@ -143,7 +143,7 @@ class SharedModuleLogicTest(unittest.TestCase):
             tractogram.write_text("# vtk DataFile Version 3.0\n", encoding="ascii")
             node = FakeNode()
             fake_slicer = types.SimpleNamespace(
-                util=types.SimpleNamespace(loadModel=lambda *_args, **_kwargs: (True, node)),
+                util=types.SimpleNamespace(loadNodeFromFile=lambda *_args, **_kwargs: node),  # R83 return form
             )
             logic = DummyLogic()
 

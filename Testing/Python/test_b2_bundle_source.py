@@ -598,7 +598,43 @@ class ManifestRecordTests(unittest.TestCase):
             self.assertEqual(record["bundle_sources"], {"tractcloud": "ukf"})
             for child in record["child_runs"]:
                 child_record = json.loads(Path(child["manifest_path"]).read_text(encoding="utf-8"))
-                self.assertEqual(child_record["bundle_sources"], {"tractcloud": "ukf"})
+                # R51: only the UKF variant runs TractCloud, so only its manifest records the source.
+                self.assertEqual(child_record["bundle_sources"],
+                                 {"tractcloud": "ukf"} if child["backend"] == "ukf" else {})
+
+    def _manifests(self, **kwargs):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "S"
+            (root / "input").mkdir(parents=True)
+            result, _ = _resume_run(root, **kwargs)
+            record = json.loads(Path(result.run_manifest_path).read_text(encoding="utf-8"))
+            children = [json.loads(Path(child["manifest_path"]).read_text(encoding="utf-8"))
+                        for child in record.get("child_runs", [])]
+            return record, children
+
+    def test_r51_sources_of_algorithms_that_did_not_run_are_not_recorded(self) -> None:
+        record, children = self._manifests(targets=("tractography", "bundles"), tracking="ukf", bundles="wmql",
+                                           bundle_sources={"wma": "csd_act", "wmql": "ukf"})
+        self.assertEqual(record["bundle_sources"], {"wmql": "ukf"})
+        for child in children:
+            self.assertEqual(child["bundle_sources"], {"wmql": "ukf"})
+
+    def test_r51_review_wma_auto_on_ukf_records_ukf(self) -> None:
+        record, children = self._manifests(targets=("tractography", "wma"), tracking="ukf", bundles="wma")
+        self.assertEqual(record["bundle_sources"], {"wma": "ukf"})
+        for child in children:
+            self.assertEqual(child["bundle_sources"], {"wma": "ukf"})
+
+    def test_r51_review_auto_wmql_and_tractcloud_record_nothing(self) -> None:
+        record, _ = self._manifests(targets=("tractography", "bundles", "tractcloud"), tracking="ukf",
+                                    bundles="wmql,tractcloud")
+        self.assertEqual(record["bundle_sources"], {})
+
+    def test_r51_wma_all_records_the_effective_source_in_each_child(self) -> None:
+        record, children = self._manifests(targets=("tractography", "wma"), tracking="ukf,csd_act", bundles="wma",
+                                           bundle_sources={"wma": "all"})
+        by_backend = {child["tractography_backend"]: child["bundle_sources"] for child in children}
+        self.assertEqual(by_backend, {"ukf": {"wma": "ukf"}, "csd_act": {"wma": "csd_act"}})
 
 
 class FakeCombo:

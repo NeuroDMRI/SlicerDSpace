@@ -673,6 +673,46 @@ def resolve_single_subject_workspace_root(output_root_text: str, subject_id: str
     return base / clean_sid
 
 
+def named_subject_folder(output_root_text: str, base_id: str) -> Optional[tuple[Path, str]]:
+    """The subject folder that an Output Folder text names, as ``(folder, tail)``; ``None`` when it names none.
+
+    The text names it when it ends in ``<base_id>`` or ``<base_id>_N`` (the suffixed folders of that base),
+    optionally followed by ``output``/``outputs`` (the ``tail``). R28: such a folder gets its suffixed siblings
+    beside it, not inside it.
+    """
+
+    import re
+
+    raw = str(output_root_text or "").strip()
+    clean_base = str(base_id or "").strip().replace("/", "_").replace("\\", "_")
+    if not raw or not clean_base:
+        return None
+    path = Path(raw).expanduser()
+    tail = ""
+    if path.name.lower() in {"output", "outputs"}:
+        tail = path.name
+        path = path.parent
+    from shared.input_import import SUBJECT_SUFFIX_LIMIT
+
+    match = re.fullmatch(re.escape(clean_base) + r"(?:_([2-9]|[1-9]\d+))?", path.name)
+    if match and (match.group(1) is None or int(match.group(1)) <= SUBJECT_SUFFIX_LIMIT):
+        return path, tail
+    return None
+
+
+def sibling_subject_folder(output_root_text: str, base_id: str, subject_id: str) -> Optional[tuple[Path, str]]:
+    """``(<X>/<subject_id>, tail)`` for an Output Folder text that names the base subject folder, else ``None``.
+
+    ``subject_id`` is one path component, normalized like the match in ``named_subject_folder``.
+    """
+
+    named = named_subject_folder(output_root_text, base_id)
+    if named is None:
+        return None
+    clean_sid = str(subject_id or "").strip().replace("/", "_").replace("\\", "_")
+    return named[0].parent / clean_sid, named[1]
+
+
 def resolve_single_subject_output_root(output_root_text: str, subject_id: str = "") -> Optional[Path]:
     """Resolve the single-subject output directory under ``<output_root>/<subject_id>/outputs``.
 

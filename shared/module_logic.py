@@ -1034,16 +1034,13 @@ class SharedLogicMixin:
             coordinates = tract_file_coordinate_system(model_path)
             storage = getattr(slicer, "vtkMRMLStorageNode", None)
             coordinate_system = getattr(storage, "CoordinateSystem" + coordinates, 0 if coordinates == "RAS" else 1)
-            loader = getattr(slicer.util, "loadNodeFromFile", None)
             properties = {"coordinateSystem": coordinate_system}
-            if loader is not None:
-                success, model_node = loader(model_path.as_posix(), "ModelFile", properties=properties, returnNode=True)
-            else:
-                success, model_node = slicer.util.loadModel(model_path.as_posix(), properties=properties, returnNode=True)
+            # R83: Slicer 5.10+ returns the node and raises on failure (no ``returnNode``).
+            model_node = slicer.util.loadNodeFromFile(model_path.as_posix(), "ModelFile", properties)
         except Exception as exc:  # pragma: no cover - depends on Slicer model IO availability
             self.log(f"[Slicer] Model loader could not read {model_path}: {exc}")
             return None
-        if not (success and model_node):
+        if not model_node:
             self.log(f"[Slicer] No compatible model loader could read {model_path}")
             return None
         model_node.SetName(node_name)

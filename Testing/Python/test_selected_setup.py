@@ -21,7 +21,7 @@ def item(key, group="python", kind="python", targets=("validation",), package="n
 
 
 def result(*items, targets=("validation",), blockers=None):
-    return SimpleNamespace(statuses=items, targets=targets,
+    return SimpleNamespace(statuses=items, targets=targets, target_statuses=(),  # R33: the auto-run reads blocked targets
                            blocker_count=len(items) if blockers is None else blockers)
 
 

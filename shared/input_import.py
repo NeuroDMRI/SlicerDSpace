@@ -796,12 +796,19 @@ def import_source_signatures(
     return signatures
 
 
-def subject_root_rule(output_text: str, fallback_parent: str | Path) -> Callable[[str], Path]:
-    """``root_for_id`` with the GUI rule: ``<Output Folder>/<ID>`` (resolved), else ``<fallback_parent>/<ID>``."""
+def subject_root_rule(output_text: str, fallback_parent: str | Path, base_id: str = "") -> Callable[[str], Path]:
+    """``root_for_id`` with the GUI rule: ``<Output Folder>/<ID>`` (resolved), else ``<fallback_parent>/<ID>``.
+
+    R28: with ``base_id``, an Output Folder that names the base subject folder (``<X>/<ID>``, ``<X>/<ID>_N``, or
+    either followed by ``output``/``outputs``) puts every subject beside it: ``<X>/<ID>_2``.
+    """
 
     def root_for_id(subject_id: str) -> Path:
-        from shared.ui_run_controller import resolve_single_subject_workspace_root
+        from shared.ui_run_controller import resolve_single_subject_workspace_root, sibling_subject_folder
 
+        beside = sibling_subject_folder(output_text, base_id, subject_id) if base_id else None
+        if beside is not None:
+            return beside[0].resolve()
         root = resolve_single_subject_workspace_root(output_text, subject_id)
         if root is not None:
             return root.expanduser().resolve()
@@ -810,12 +817,18 @@ def subject_root_rule(output_text: str, fallback_parent: str | Path) -> Callable
     return root_for_id
 
 
-def subject_output_rule(output_text: str) -> Callable[[str], Path | None]:
-    """The output root of one subject ID under the GUI rule (``None`` for an empty Output Folder)."""
+def subject_output_rule(output_text: str, base_id: str = "") -> Callable[[str], Path | None]:
+    """The output root of one subject ID under the GUI rule (``None`` for an empty Output Folder).
+
+    R28: with ``base_id`` it follows ``subject_root_rule``: ``<X>/<ID>_2/<tail>``, ``outputs`` when there is no tail.
+    """
 
     def output_root_for_id(subject_id: str) -> Path | None:
-        from shared.ui_run_controller import resolve_single_subject_output_root
+        from shared.ui_run_controller import resolve_single_subject_output_root, sibling_subject_folder
 
+        beside = sibling_subject_folder(output_text, base_id, subject_id) if base_id else None
+        if beside is not None:
+            return (beside[0] / (beside[1] or "outputs")).resolve()
         root = resolve_single_subject_output_root(output_text, subject_id)
         return root.expanduser().resolve() if root is not None else None
 

@@ -126,9 +126,9 @@ def run(config, *, log=None):
 
 
 def _run_locked(config, *, layout, name, log=None):
-    from shared.bundle_sources import explicit_sources
     from shared.orchestrator import (ProductOrchestratorResult, ProductTaskRecord, run_subject_products,
-                                     _archive_existing_run_records, _normalize_bundle_backends)
+                                     _archive_existing_run_records, _normalize_bundle_backends,
+                                     _recorded_bundle_sources)
     from shared.workspace_lock import WorkspaceLockError
     _archive_existing_run_records(layout, name)
     planned = plan(config)
@@ -139,7 +139,7 @@ def _run_locked(config, *, layout, name, log=None):
                    subject_root=str(config.subject_root.resolve()), output_root=str(layout.outputs), run_name=name,
                    targets=list(planned.targets), tractography_backends=list(algorithms(config.tractography_backend)),
                    bundle_tractography_backend=config.bundle_tractography_backend,
-                   bundle_sources=explicit_sources(getattr(config, "bundle_sources", None)),
+                   bundle_sources=_recorded_bundle_sources(config),
                    bundle_backends=list(_normalize_bundle_backends(config.bundle_backend)),
                    closure={"required_by": {key: list(value) for key, value in config.target_required_by.items()}},
                    preflight_blocked_by_backend=config.preflight_blocked_by_backend,

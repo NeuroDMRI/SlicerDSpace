@@ -123,7 +123,9 @@ from shared.ui_run_controller import (
     plan_warning_lines,
     preflight_blockers_for_targets,
     resolve_single_subject_output_root,
+    named_subject_folder,
     resolve_single_subject_workspace_root,
+    sibling_subject_folder,
     runnable_targets_from_plan,
     rows_from_batch_manifest,
     rows_from_plan,
@@ -3050,15 +3052,23 @@ class SharedWidgetMixin:
                 chosen = manifest.get("subject_choice") if isinstance(manifest.get("subject_choice"), dict) else {}
                 effective_id = str(chosen.get("subject_id") or config.subject_id)
                 effective_root = str(chosen.get("subject_root") or config.subject_root.as_posix())
+                # R28: an Output Folder that names the subject folder moves to the folder the job chose.
+                new_output_text = output_text
+                named = named_subject_folder(output_text, base_id) if chosen else None
+                beside = sibling_subject_folder(output_text, base_id, effective_id) if chosen else None
+                if named is not None and beside is not None and beside[0] != named[0]:
+                    new_output_text = str(beside[0] / beside[1])
                 with slicer.util.NodeModify(self._parameterNode):
                     self._parameterNode.inputDirectory = effective_root
                     self._parameterNode.subjectId = effective_id
+                    if new_output_text != output_text:
+                        self._parameterNode.outputDirectory = new_output_text
                 suffix_message = ""
                 if chosen:
                     subject_field = getattr(self.ui, "subjectIdLineEdit", None)
                     if subject_field is not None and self._line_edit_text(subject_field) != effective_id:
                         subject_field.setText(effective_id)
-                    self._subjectIdSuffixState = {"base": base_id, "effective": effective_id, "output": output_text}
+                    self._subjectIdSuffixState = {"base": base_id, "effective": effective_id, "output": new_output_text}
                     if effective_id != base_id:
                         suffix_message = (
                             f"输入与受试者 {base_id} 已保存的数据不同。结果写入受试者 {effective_id}。" if zh
@@ -6142,8 +6152,8 @@ class SharedWidgetMixin:
             return "model_assets_dir", "dir"
         if key == "env:freesurfer_home" or group == "freesurfer":
             return "postprocess_freesurfer_home", "dir"
-        from shared.ui_environment_panel import os_blocked_without_remedy
-        if os_blocked_without_remedy(item):  # b2-os, decision 5: "Choose FreeSurfer folder"
+        from shared.ui_environment_panel import os_blocked_any
+        if os_blocked_any(item):  # b2-os, decision 5 / R40: "Choose FreeSurfer folder"
             return "postprocess_freesurfer_home", "dir"
         if group == "mrtrix":
             return "mrtrix_bin_dir", "dir"
@@ -6194,8 +6204,8 @@ class SharedWidgetMixin:
         if line_edit:
             line_edit.setText(selected_text)
         self.appendLog(f"[Environment] Saved {setting_key}: {selected_text}")
-        from shared.ui_environment_panel import os_blocked_without_remedy
-        if setting_key == "postprocess_freesurfer_home" and os_blocked_without_remedy(item):
+        from shared.ui_environment_panel import os_blocked_any
+        if setting_key == "postprocess_freesurfer_home" and os_blocked_any(item):  # R40: also a 'download' row
             # b2-os F7: the resolver prefers postprocess_runtime, so a blocked override would hide the chosen folder.
             # Clear it in the settings and in its line edit before the re-check reads the widgets. Clear it whatever the
             # reader shows: after a restart the reader hides an OS-blocked override, but the raw value is still stored.

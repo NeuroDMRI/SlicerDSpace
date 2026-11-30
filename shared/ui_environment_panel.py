@@ -615,6 +615,15 @@ def os_blocked_without_remedy(item: Any) -> bool:
     return bool(details.get("macos_blocked")) and "remedy" not in details  # a record from an older inspector
 
 
+def os_blocked_any(item: Any) -> bool:
+    """R40: the OS-blocked surface runtime row with any remedy ('none' or 'download'). Only the button, its tooltip
+    and the chooser mapping use it; the skip rules use ``os_blocked_without_remedy``."""
+    if os_blocked_without_remedy(item):
+        return True
+    return (str(getattr(item, "key", "") or "") == "surface_postprocess_runtime"
+            and (getattr(item, "details", None) or {}).get("state") == "os_blocked")
+
+
 def os_blocked_statuses(result: Any) -> tuple[Any, ...]:
     """b2-os: rows that no setup step can fix on this OS: the OS-blocked surface runtime (remedy 'none') and, with it,
     the FreeSurfer licence row of the same step (a licence cannot make the runtime run)."""
@@ -885,7 +894,7 @@ def should_route_prepare_all_to_cuda_setup(result: Any) -> bool:
 def environment_item_button_text(item: Any, zh: bool = False) -> str:
     """Return the action button text for a missing dependency row."""
 
-    if os_blocked_without_remedy(item):  # b2-os, decision 5: opens the FreeSurfer home chooser
+    if os_blocked_any(item):  # b2-os, decision 5 / R40: opens the FreeSurfer home chooser
         return "选择 FreeSurfer 文件夹" if zh else "Choose FreeSurfer folder"
     if is_cuda_device_item(item):
         return "安装 CUDA 版 PyTorch" if zh else "Install CUDA PyTorch"
@@ -905,7 +914,7 @@ def environment_item_button_text(item: Any, zh: bool = False) -> str:
 def environment_item_button_tooltip(item: Any, zh: bool = False) -> str:
     """Return the action button tooltip for a missing dependency row."""
 
-    if os_blocked_without_remedy(item):
+    if os_blocked_any(item):
         if zh:
             return "选择一个兼容的 FreeSurfer 安装文件夹（设置“FreeSurfer 主目录（可选）”）；表面后处理随后使用它。"
         return ("Choose the folder of a compatible FreeSurfer installation (the setting FreeSurfer home (optional)); "

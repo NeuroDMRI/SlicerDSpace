@@ -65,6 +65,7 @@ algorithm uses is the "Tractography source" setting of that algorithm (GUI setti
 `--bundle-source ALG=SOURCE`); the default is unchanged: WMQL and TractCloud use every ticked tracking, WMA uses UKF.
 Results from before this layout keep their flat files in these folders and stay readable; a resumed run publishes the
 finished stage outputs again into the subfolders and does not compute them again.
+After the tracking source of a bundle algorithm changes, the older `<source>/` subfolder stays in place; `00_run_metadata/run_record.json` names the files of the current run.
 
 The connectome folder uses the same `<source>` subfolders: `05_connectome/<source>/` holds the connectome of the
 tracking `<source>` (`csd_act`, `ukf`, `dti_det`, `saf`), also when the run has one tracking only. The connectome always

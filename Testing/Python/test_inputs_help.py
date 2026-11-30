@@ -145,7 +145,9 @@ class HelpTruthTest(unittest.TestCase):
         module = self.load_batch_script()
         subjects, skipped = module.discover_subjects(batch)
         ids = {subject.subject_id for subject in subjects}
-        # Each direct subfolder is one subject, named after the folder; deeper folders and files are not searched.
+        # Each direct subfolder is one subject, named after the folder. The scan finds no subject in a deeper folder
+        # (sub-07); inside a subject folder a DICOM series may be deeper (W1 test below), so the help text no longer
+        # says deeper folders are not searched.
         self.assertEqual(ids, {"sub-01", "sub-02", "sub-03", "sub-04"})
         self.assertNotIn("sub-07", ids)
         self.assertNotIn("group/sub-07", ids)

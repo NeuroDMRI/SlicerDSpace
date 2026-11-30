@@ -121,10 +121,12 @@ def _choose_subject(
         series = _series_from_request(request)
     signatures = import_source_signatures(config, raw_path=raw_path, dicom_series=series)
     root_for_id = subject_root_rule(str(choice_request.get("output_dir") or ""),
-                                    str(choice_request.get("fallback_parent") or ""))
+                                    str(choice_request.get("fallback_parent") or ""),
+                                    base_id=str(choice_request.get("base_id") or ""))
     choice = choose_subject_for_source(str(choice_request.get("base_id") or ""), root_for_id, signatures,
                                        source=config.source, source_kind=config.source_kind,
-                                       output_root_for_id=subject_output_rule(str(choice_request.get("output_dir") or "")))
+                                       output_root_for_id=subject_output_rule(str(choice_request.get("output_dir") or ""),
+                                                                              base_id=str(choice_request.get("base_id") or "")))
     say(f"[Prepare Inputs] Subject {choice.subject_id} ({choice.decision}): {choice.subject_root}")
     return replace(config, subject_root=choice.subject_root, subject_id=choice.subject_id,
                    source_signatures=signatures), choice

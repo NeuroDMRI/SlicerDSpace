@@ -127,6 +127,8 @@ def place_input_preview_button(owner: Any, batch: Any = None) -> None:
 
     b2 inputs-help item 3: Batch mode has no input preview. The button stays in the format header (inside the Prepare
     Inputs panel, which Batch mode hides); the preview row (volume stepper and status line) is hidden with it.
+    "Batch mode" means ``owner._input_preview_is_batch()`` when the owner has it (the cohort scope counts as Batch,
+    b2 fix W2), else the parameter node's ``batchMode``; an explicit ``batch`` argument overrides both.
     """
     import qt
 

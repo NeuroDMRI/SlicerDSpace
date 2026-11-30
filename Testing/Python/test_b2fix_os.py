@@ -3,7 +3,7 @@
 Lead decision for F1: when Surface postprocess is OS-blocked (remedy 'none'), it is skipped, and every ticked target
 whose closure requires it (SAF) is skipped with it. The rest of the selection runs. The skip is named in the readiness
 warning, in the run log and in batch mode, in English and Chinese. If nothing runnable remains, Run does not start and
-the status says why. An OS block alone never starts the Prepare/Run auto-run loop.
+the status says why. R33: the auto-run after Prepare starts when the preflight blockers of the filtered targets are empty.
 """
 
 from __future__ import annotations
@@ -138,6 +138,44 @@ class F1RunSkipTest(RunClickCase):
         self.assertEqual(self.prepare_calls, [{"auto_run_after": True}])
 
 
+class R34RunPreflightTest(RunClickCase):
+    def test_r34_run_preflight_uses_the_filtered_backend_when_the_os_skips_saf(self):
+        """R34 (fixed by R15): ``dti_det,saf`` ticked, Surface postprocess OS-blocked, MRtrix missing only for SAF. The doctor
+        kwargs that Run builds carry ``dti_det``, so the real preflight finds no blocker and the run starts (no Prepare)."""
+        from shared.environment import blocked_target_reasons  # noqa: F401  (the real preflight reads this)
+
+        widget = self.widget(targetTractography=True, orchestrationTractographyBackend="dti_det,saf",
+                             autoInstallPythonDependencies=True)
+        for name in ("_environment_check_kwargs", "_environment_check_signature"):
+            delattr(widget, name)  # the real methods, not the harness stubs
+        widget._effective_output_root_text = lambda text="": text
+        widget._batch_mask_state = lambda *a: (0, False)
+        asked = []
+
+        def doctor(kwargs, _signature):
+            asked.append(kwargs["tractography_backend"])
+            blocked = "saf" in str(kwargs["tractography_backend"]).split(",")  # MRtrix is missing for SAF only
+            statuses = (SimpleNamespace(target="tractography", status="blocked", missing_required=("command:tckgen",)),) \
+                if blocked else ()
+            return SimpleNamespace(target_statuses=statuses, statuses=[])
+
+        widget._environment_doctor_result_for_run = doctor
+        self.prepare_calls = []
+        mw = widget._mw
+        with mock.patch("shared.surface_runtime.surface_postprocess_os_skip", return_value=BLOCKED), \
+                mock.patch.object(mw, "inspect_input_directory", return_value={"mode": "subject_root"}), \
+                mock.patch("shared.ui_selected_setup.prepare_selected_environment",
+                           side_effect=lambda *a, **k: self.prepare_calls.append(k)), \
+                mock.patch("shared.setup_resume.pending_setup", return_value=None), \
+                mock.patch("shared.ui_input_inspection.inspect_input_directory", return_value={"mode": "subject_root"}), \
+                mock.patch("shared.ui_compact.sync_detected_input_format"):
+            widget._onRunSelectedClicked()
+        self.assertEqual(asked, ["dti_det"])
+        self.assertEqual(self.prepare_calls, [])
+        self.assertEqual(len(self.started), 1, self.status)
+        self.assertEqual(self.started[0][0]["tractography_backend"], "dti_det")
+
+
 class F8BatchLogTest(RunClickCase):
     def test_b2fix_os_F8_batch_run_logs_the_skip_before_submitting(self):
         """F8 (Opus P2, Codex P2): the batch branch returned before _log_data_skips."""
@@ -182,13 +220,20 @@ class PrepareReadinessTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def prepare(self, lang="en", requests=(), job=None, **kwargs):
+    def prepare(self, lang="en", requests=(), job=None, blocked_targets=(), run_targets=("validation",),
+                os_filtered_run=None, **kwargs):
         from Testing.Python.test_selected_setup import result
+        from shared.target_closure import expand_closure
         from shared.ui_selected_setup import prepare_selected_environment
 
         # The only open rows are the OS-blocked ones (the closure is kept to "validation", so no asset step is planned).
         report = result(_os_row(), targets=("validation",), blockers=1)
-        owner = self.harness.owner(report)
+        # R33: the doctor result names the targets it blocks; the owner's run closure is the filtered request.
+        report.target_statuses = tuple(SimpleNamespace(target=name, status="blocked", missing_required=("surface_postprocess_runtime",))
+                                       for name in blocked_targets)
+        owner = self.harness.owner(report, closure=expand_closure(run_targets))
+        if os_filtered_run is not None:
+            owner._os_filtered_run = os_filtered_run  # R35: a real widget's method, not a Mock's
         owner._onboardingLanguage = lang
         context, _ = self.harness.run_preparation(owner, report)
         self.requests = mock.Mock(return_value=list(requests))
@@ -200,10 +245,17 @@ class PrepareReadinessTest(unittest.TestCase):
         self.record = json.loads(next(self.temp.glob("setup-history/*/result.json")).read_text())
         return owner
 
-    def test_b2fix_os_F1_an_os_block_alone_never_starts_the_auto_run(self):
-        """F1: 'ready' came from the discounted count, and auto-run clicked Run again (the loop). The auto-run
-        condition uses the raw count, which the Run filter did not change; the 'ready' label keeps the discount."""
-        self.prepare(auto_run_after=True)
+    def test_b2fix_os_F1_r33_an_os_block_alone_starts_the_auto_run_when_the_filtered_targets_are_clear(self):
+        """F1 flipped by R33: the 'ready' label keeps the discount, and the auto-run starts when the preflight blockers
+        of the targets that Run sends (without the OS-skipped Surface postprocess) are empty. The Run click uses the
+        same test (``preflight_blockers_for_targets`` on the filtered targets), so Prepare and Run cannot loop."""
+        self.prepare(auto_run_after=True, blocked_targets=("surface_postprocess",))
+        self.assertEqual(self.record["status"], "ready")
+        self.auto_run.assert_called_once()
+
+    def test_r33_a_blocker_left_in_the_filtered_targets_does_not_start_the_auto_run(self):
+        """R33 no-loop: the doctor still blocks a target that Run sends: Run would stop at preflight again, so no auto-run."""
+        self.prepare(auto_run_after=True, blocked_targets=("surface_postprocess", "validation"))
         self.assertEqual(self.record["status"], "ready")
         self.auto_run.assert_not_called()
 
@@ -226,6 +278,44 @@ class PrepareReadinessTest(unittest.TestCase):
         self.assertIn("Surface postprocess", english)
         self.assertIn(BLOCKED["reason"], english)
 
+
+
+class R35RealWidgetReadinessTest(RunClickCase):
+    def test_r35_readiness_warning_names_saf_when_the_widget_filters_the_run(self):
+        """R35 (coverage): the readiness warning built from a real widget's ``_os_filtered_run()`` (csd_act,saf) names SAF,
+        in English and Chinese. The Mock owner of PrepareReadinessTest never reached the label code."""
+        from shared.algorithm_selection import LABELS
+
+        widget = self.widget(targetTractography=True, orchestrationTractographyBackend="csd_act,saf")
+        readiness = PrepareReadinessTest("test_b2fix_os_F8_readiness_warning_names_the_skip_in_chinese")
+        readiness.setUp()
+        self.addCleanup(readiness.doCleanups)
+        with mock.patch("shared.surface_runtime.surface_postprocess_os_skip", return_value=BLOCKED):
+            for lang in ("en", "zh"):
+                with self.subTest(lang=lang):
+                    owner = readiness.prepare(lang=lang, os_filtered_run=widget._os_filtered_run)
+                    message = owner._setStatus.call_args.args[1]
+                    self.assertIn(LABELS["saf"], message)
+                    self.assertIn(BLOCKED["reason_zh"] if lang == "zh" else BLOCKED["reason"], message)
+
+
+class R40ChooserForDownloadRemedyTest(MacCase):
+    def test_r40_an_os_blocked_row_with_remedy_download_offers_the_freesurfer_chooser(self):
+        """R40 (Codex r1 P2): decision 5 asks for the chooser on every OS-blocked row, also remedy 'download'. The skip
+        rules stay: ``os_blocked_without_remedy`` is still False for it."""
+        from shared.ui_environment_panel import (environment_item_button_text, environment_item_button_tooltip,
+                                                 os_blocked_without_remedy)
+
+        row = _os_row()
+        row.details = dict(row.details, remedy="download")
+        self.assertFalse(os_blocked_without_remedy(row))
+        self.assertEqual(environment_item_button_text(row), "Choose FreeSurfer folder")
+        self.assertEqual(environment_item_button_text(row, zh=True), "选择 FreeSurfer 文件夹")
+        self.assertIn("FreeSurfer", environment_item_button_tooltip(row))
+        self.assertIn("FreeSurfer", environment_item_button_tooltip(row, zh=True))
+        widget = _import_module_widget(self).SharedWidgetMixin()
+        widget._is_model_resource_item = lambda item: False
+        self.assertEqual(type(widget)._environment_setting_for_item(widget, row), ("postprocess_freesurfer_home", "dir"))
 
 # --------------------------------------------------------------------------- F3 tooltip
 
@@ -491,6 +581,49 @@ class F7ChooserTest(MacCase):
         logged.clear()
         self.assertTrue(widget._configure_path_for_environment_item(_os_row()))
         self.assertFalse(any("Cleared postprocess_runtime" in line for line in logged), logged)
+
+    def test_r40_choose_freesurfer_folder_clears_a_hidden_override_on_a_download_row(self):
+        """R40 review fix (Codex P1): a 'download' row means the doctor got no explicit runtime, not that none is stored. After
+        a restart the reader hides an incompatible stored override; the chooser must clear it (QSettings and shared config)
+        also for a download row, or after a macOS upgrade the old runtime wins over the chosen FreeSurfer folder."""
+        self.mac("13.4")
+        mw = _import_module_widget(self)
+        values = {}
+
+        class Settings:
+            def value(self, key, default=None):
+                return values.get(key, default)
+
+            def setValue(self, key, value):
+                values[key] = value
+
+            def remove(self, key):
+                values.pop(key, None)
+
+        mw.slicer.app.userSettings.return_value = Settings()
+        env = mock.patch.dict("os.environ", {"SLICERDSPACE_USER_CONFIG": str(self.root / "user_config.json")})
+        env.start()
+        self.addCleanup(env.stop)
+        widget = mw.SharedWidgetMixin()
+        key = widget._environment_settings_key("postprocess_runtime")
+        blocked_runtime = self.bundle.as_posix()
+        values[key] = blocked_runtime
+        mw.update_user_config({"external_dependencies": {"postprocess_runtime": blocked_runtime}})
+        widget.appendLog = lambda text: None
+        self.assertEqual(widget._read_environment_path_setting("postprocess_runtime"), "")  # hidden, still stored
+        runtime_edit = mock.Mock()
+        runtime_edit.text = ""
+        widget._environmentPathLineEdits = {"postprocess_runtime": runtime_edit, "postprocess_freesurfer_home": mock.Mock()}
+        widget._is_model_resource_item = lambda item: False
+        widget._run_environment_dependency_check = lambda: None
+        mw.qt.QFileDialog.getExistingDirectory.return_value = "/Applications/freesurfer"
+        row = _os_row()
+        row.details = dict(row.details, remedy="download")
+        self.assertTrue(widget._configure_path_for_environment_item(row))
+        self.assertNotIn(key, values)
+        self.assertFalse((mw.load_user_config().get("external_dependencies") or {}).get("postprocess_runtime"))
+        self.assertEqual(values.get(widget._environment_settings_key("postprocess_freesurfer_home")),
+                         "/Applications/freesurfer")
 
 
 if __name__ == "__main__":

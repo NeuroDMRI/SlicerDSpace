@@ -652,6 +652,9 @@ class InstallerScriptBuilderTests(unittest.TestCase):
                     setup_mod._onStartupCompleted()
                     self.assertEqual(len(single_shots), 1)
                     _, startup_cb = single_shots.pop(0)
+                    # Host-independent: a Rosetta-translated Slicer on Apple Silicon finds sysctl only when PATH
+                    # has /usr/sbin; the Intel-Mac rule itself is covered in test_mps_and_cross_platform.
+                    ns["_is_intel_mac"] = lambda: False
                     startup_cb()
                     self.assertEqual(len(dialogs_created), 1)
                     self.assertTrue(dialogs_created[0].shown)
@@ -1193,6 +1196,10 @@ class FastInstallerOptimizationTests(unittest.TestCase):
                 )
                 env = os.environ.copy()
                 env.update({"TMP": str(tdir), "TEMP": str(tdir), "TMPDIR": str(tdir), "HOME": str(tdir), "USERPROFILE": str(tdir)})
+                if sys.platform == "darwin":
+                    # The worker's Intel-Mac check shells out to a bare `sysctl` (in /usr/sbin); keep it findable
+                    # so a Rosetta-translated Slicer on Apple Silicon is not mistaken for an Intel Mac.
+                    env["PATH"] = os.pathsep.join([env.get("PATH", ""), "/usr/sbin", "/sbin"])
                 proc = subprocess.run(
                     [sys.executable, "-u", str(worker_py), "--download-worker", str(job_file)],
                     capture_output=True,
@@ -1208,7 +1215,7 @@ class FastInstallerOptimizationTests(unittest.TestCase):
                         events.append(json.loads(s))
                 kinds = [ev["k"] for ev in events]
                 self.assertIn("progress", kinds)
-                self.assertIn("downloads_ready", kinds)
+                self.assertIn("downloads_ready", kinds, msg=repr(events))
                 ready = next(ev["p"] for ev in events if ev["k"] == "downloads_ready")
                 self.assertTrue(ready.get("verified_packs"))
                 ext_arc = Path(ready["ext_archive"])

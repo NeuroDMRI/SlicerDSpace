@@ -110,7 +110,8 @@ class MppcaLowRamCapAndGibbsMemoryTests(unittest.TestCase):
                 vol_in, slice_axis=slice_axis, n_points=3, inplace=True, device="cpu", max_workers=2
             )
             self.assertIs(out_inp, vol_in)
-            np.testing.assert_array_equal(out_copy, out_inp)
+            # Float32 ULP-level run-to-run variation of the numpy Gibbs kernels on Apple Silicon (2026-11-30; user decision).
+            np.testing.assert_allclose(out_copy, out_inp, rtol=1e-5, atol=1e-4)
             np.testing.assert_allclose(out_copy, ref, rtol=5e-4, atol=5e-2)
             self.assertGreaterEqual(float(np.mean(np.isclose(out_copy, ref, rtol=1e-5, atol=1e-4))), 0.99)
 

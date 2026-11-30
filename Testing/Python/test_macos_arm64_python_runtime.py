@@ -85,6 +85,36 @@ def _build_python_runtime_tarball(dest: Path, *, recipe_sha: str = "b" * 64) -> 
 
 
 class TestMacosArm64PythonRuntime(unittest.TestCase):
+    def _restore_flush_denormal_after_test(self) -> None:
+        """Undo torch.set_flush_denormal(True) that product code calls; it is thread-global and survives the test."""
+        import torch
+
+        def _restore() -> None:
+            torch.set_flush_denormal(False)
+            # Subnormal float32 values must survive arithmetic again (later tests rely on this).
+            self.assertNotEqual(float((torch.tensor([1.0e-40], dtype=torch.float32) * 1.0)[0]), 0.0)
+
+        self.addCleanup(_restore)
+
+    def _forget_real_dd_pred_after_test(self) -> None:
+        """Drop DDSurfer_Pred if this test is the one that first imported it.
+
+        ``from . import DDSurfer_Pred`` prefers the package attribute over sys.modules, so a stale real module
+        defeats later tests that inject a fake via ``patch.dict(sys.modules, ...)``.
+        """
+        was_loaded = "anatomy.parcellation.DDSurfer_Pred" in sys.modules
+
+        def _forget() -> None:
+            if was_loaded:
+                return
+            sys.modules.pop("anatomy.parcellation.DDSurfer_Pred", None)
+            pkg = sys.modules.get("anatomy.parcellation")
+            if pkg is not None and hasattr(pkg, "DDSurfer_Pred"):
+                delattr(pkg, "DDSurfer_Pred")
+            self.assertNotIn("anatomy.parcellation.DDSurfer_Pred", sys.modules)
+
+        self.addCleanup(_forget)
+
     def test_host_guard_only_matches_darwin_arm64(self) -> None:
         from shared.macos_python_runtime import is_macos_arm64_host
 
@@ -525,6 +555,7 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
                 pipeline._cli_search_dirs.cache_clear()
 
     def test_ddparcel_roi_box_and_staged_memmap_match_full_fp32_exactly(self) -> None:
+        self._forget_real_dd_pred_after_test()
         try:
             import numpy as np
             import torch
@@ -696,6 +727,7 @@ class TestMacosArm64PythonRuntime(unittest.TestCase):
             import torch
         except ImportError:
             return
+        self._restore_flush_denormal_after_test()
         backend_dir = str(REPO_ROOT / "anatomy" / "surface" / "ddsurfer_backend")
         added_backend = backend_dir not in sys.path
         if added_backend:

@@ -209,6 +209,7 @@ class SharedPreparationTests(unittest.TestCase):
                     bundle.bundle_dir,
                     native_dti_dir=root / 'cache/native_dti/wls',
                     native_mask_path=raw.mask_path,
+                    allow_mps_cpu_fallback=False,
                 )
                 native = config.output_dir / 'pred_results_SlicerDSpace/native/x'
                 native.mkdir(parents=True)

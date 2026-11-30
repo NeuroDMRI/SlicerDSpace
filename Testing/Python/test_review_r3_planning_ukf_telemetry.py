@@ -607,21 +607,28 @@ class Item4DiskPreflightDdparcelRamAndTractcloudTests(unittest.TestCase):
             _ddparcel_host_memory_preflight({"available_ram_gib": 12.0, "commit_available_gib": 20.0, "effective_available_ram_gib": 12.0}),
             ("ok", ""),
         )
+        # 7edc09c3 lowered the advisory thresholds to 3.0 (warn) / 1.5 (critical) GiB; 4.2 GiB no longer warns.
+        self.assertEqual(
+            _ddparcel_host_memory_preflight(
+                {"available_ram_gib": 4.2, "commit_available_gib": 15.0, "effective_available_ram_gib": 4.2}
+            ),
+            ("ok", ""),
+        )
         lvl_warn, msg_warn = _ddparcel_host_memory_preflight(
-            {"available_ram_gib": 4.2, "commit_available_gib": 15.0, "effective_available_ram_gib": 4.2}
+            {"available_ram_gib": 2.4, "commit_available_gib": 15.0, "effective_available_ram_gib": 2.4}
         )
         self.assertEqual(lvl_warn, "warn")
-        self.assertIn("4.2 GiB available RAM", msg_warn)
+        self.assertIn("2.4 GiB available RAM", msg_warn)
 
         # Plenty of physical RAM, critically exhausted Windows commit headroom!
-        crit_snap = {"available_ram_gib": 14.0, "commit_available_gib": 1.6, "effective_available_ram_gib": 1.6}
+        crit_snap = {"available_ram_gib": 14.0, "commit_available_gib": 1.0, "effective_available_ram_gib": 1.0}
         lvl_crit, msg_crit = _ddparcel_host_memory_preflight(crit_snap, strict=False)
         self.assertEqual(lvl_crit, "critical")
-        self.assertIn("1.6 GiB Windows commit headroom", msg_crit)
+        self.assertIn("1.0 GiB Windows commit headroom", msg_crit)
 
         lvl_blk, msg_blk = _ddparcel_host_memory_preflight(crit_snap, strict=True)
         self.assertEqual(lvl_blk, "block")
-        self.assertIn("1.6 GiB Windows commit headroom", msg_blk)
+        self.assertIn("1.0 GiB Windows commit headroom", msg_blk)
 
         # End-to-end strict fail-fast blocks DDParcel without calling run_ddparcel_from_registered_bundle.
         with tempfile.TemporaryDirectory() as td:

@@ -237,11 +237,32 @@ class Le3SurfaceGpuTest(_Subject):
         self.assertEqual(run.call_count, 0)
         self.assertEqual(first.items[0].status, "will_run")
         self.assertEqual(second.items[0].status, "will_run")
+        # Intel / non-MPS macOS: nothing is spawned at all. (On Apple Silicon with MPS allowed the plan reads the
+        # host RAM with one sysctl call, see the next test; the host is pinned here.)
         with mock.patch.object(environment, "_is_macos", return_value=True), \
+                mock.patch("shared.macos_python_runtime.is_macos_arm64_host", return_value=False), \
                 mock.patch.object(environment.subprocess, "run") as run:
             environment._CUDA_FREE_CACHE.clear()
             _plan(self.subject, targets=("surface",))
         run.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "darwin", "host_total_ram_gib reads sys.platform; the sysctl branch exists only on macOS")
+    def test_le3_plan_on_apple_silicon_reads_host_ram_with_sysctl_only_and_no_torch_probe(self):
+        # 7edc09c3 / 4824eab3: on an Apple Silicon host where MPS is allowed, auto mode checks total unified RAM
+        # (hw.memsize, a millisecond sysctl). That is the only subprocess a plan may start; the torch probe stays out.
+        from shared import environment
+
+        environment._CUDA_FREE_CACHE.clear()
+        self.addCleanup(environment._CUDA_FREE_CACHE.clear)
+        sysctl_out = SimpleNamespace(returncode=0, stdout=str(16 * 1024 ** 3))
+        with mock.patch.object(environment, "_is_macos", return_value=True), \
+                mock.patch("shared.macos_python_runtime.is_macos_arm64_host", return_value=True), \
+                mock.patch("shared.macos_python_runtime.auto_mps_allowed", return_value=True), \
+                mock.patch.object(environment.subprocess, "run", return_value=sysctl_out) as run:
+            _plan(self.subject, targets=("surface",))
+        self.assertGreaterEqual(run.call_count, 1)
+        for call in run.call_args_list:
+            self.assertEqual(list(call.args[0][1:]), ["-n", "hw.memsize"], call)
 
     def test_le3_plan_blocks_surface_for_an_explicit_cuda_device(self):
         with mock.patch("shared.orchestrator._surface_gpu_decision", return_value=("block", "DDSurfer needs at least 12 GiB free GPU memory (found 3.0 GiB). Set the surface device to CPU or free GPU memory.")):

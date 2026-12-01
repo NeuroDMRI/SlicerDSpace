@@ -20,7 +20,7 @@ import tempfile
 import time
 from typing import Any, Callable, Optional
 
-from shared.external_process import python_tool_environment, text_subprocess_kwargs
+from shared.external_process import normalize_slicer_python_launch, python_tool_environment, text_subprocess_kwargs
 
 
 BRAIN_MASK_BACKENDS = ("pnl_cnn", "provided")
@@ -529,7 +529,8 @@ def _mean_b0(dwi_path, bval_path, bvec_path, output, threshold):
 
 def _run(command, env, log):
     # Inherit the pipeline's owned group so GUI cancellation reaches ANTs.
-    process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    program, launch_args = normalize_slicer_python_launch(command[0], command[1:])
+    process = subprocess.Popen([program, *launch_args], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                **text_subprocess_kwargs(bufsize=1))
     tail = deque(maxlen=50)
 

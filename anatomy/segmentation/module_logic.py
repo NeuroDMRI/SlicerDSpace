@@ -10,7 +10,12 @@ from typing import Optional
 from shared import ensure_native_dti_bundle, find_subject_root, resolve_pythonslicer_executable
 from shared.bundled_python import inject_bundled_python_env
 from shared.environment import resolve_auto_torch_device
-from shared.external_process import is_slicer_python, subprocess_no_window_kwargs, text_subprocess_kwargs
+from shared.external_process import (
+    is_slicer_python,
+    normalize_slicer_python_launch,
+    subprocess_no_window_kwargs,
+    text_subprocess_kwargs,
+)
 
 DDSEG_PYTHON_REQUIREMENTS: tuple[tuple[str, str], ...] = (
     ("numpy", "numpy"),
@@ -139,8 +144,9 @@ class SegmentationLogicMixin:
             from shared.external_process import python_tool_environment
 
             child_env = python_tool_environment(python_slicer)
+        program, launch_args = normalize_slicer_python_launch(cmd[0], cmd[1:])
         process = subprocess.Popen(
-            cmd,
+            [program, *launch_args],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=child_env,

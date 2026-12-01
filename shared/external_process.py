@@ -240,7 +240,12 @@ def _windows_utf8_python_trampoline_args(py_args: list[str]) -> Optional[list[st
     elif mode == "module":
         exec_stmt = "runpy.run_module(p['target'],run_name='__main__',alter_sys=True)"
     else:
-        exec_stmt = "exec(compile(p['target'],'<string>','exec'),{'__name__':'__main__'})"
+        exec_stmt = (
+            "main=type(sys)('__main__');"
+            "main.__loader__=__loader__;"
+            "sys.modules['__main__']=main;"
+            "exec(compile(p['target'],'<string>','exec'),main.__dict__)"
+        )
     code = (
         "import base64,json,os,runpy,sys;"
         f"p=json.loads(base64.b64decode('{payload_b64}').decode('utf-8'));"

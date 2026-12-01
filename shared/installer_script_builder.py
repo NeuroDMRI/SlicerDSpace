@@ -1854,7 +1854,8 @@ def generate_installer_script(
             set "PYTHONUTF8=1"
             set "PYTHONIOENCODING=utf-8"
             set "SLICERDSPACE_RESOLVED_SLICER=%SLICER_EXE%"
-            "%PYTHON_SLICER%" -u -c "import sys; bmk='#'+' __SLICERDSPACE_PY_BEGIN__'; emk='#'+' __SLICERDSPACE_PY_END__'; t=open(sys.argv[1], encoding='utf-8').read(); b=t.split(bmk,1)[1].split(emk,1)[0]; exec(compile(b, sys.argv[1], 'exec'), {{'__name__': '__main__', '__file__': sys.argv[1]}})" "%~f0"
+            set "SLICERDSPACE_INSTALLER_FILE=%~f0"
+            "%PYTHON_SLICER%" -u -c "import os; path=os.environ['SLICERDSPACE_INSTALLER_FILE']; bmk='#'+' __SLICERDSPACE_PY_BEGIN__'; emk='#'+' __SLICERDSPACE_PY_END__'; t=open(path, encoding='utf-8').read(); b=t.split(bmk,1)[1].split(emk,1)[0]; exec(compile(b, path, 'exec'), {{'__name__': '__main__', '__file__': path}})"
             set "SD_RC=%ERRORLEVEL%"
             echo.
             if %SD_RC%==0 (

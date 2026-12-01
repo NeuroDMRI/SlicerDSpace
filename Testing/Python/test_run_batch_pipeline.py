@@ -84,6 +84,35 @@ sys.exit(3 if failed else 0)
             ])
         return status, json.loads(manifest.read_text())
 
+    def test_batch_finishes_and_keeps_running_after_a_subject_log_open_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for subject in ("sub-01", "sub-02"):
+                _write_raw_subject(root / "subjects" / subject)
+            pipeline = root / "fixture.py"
+            pipeline.write_text("print('child launched')\n", encoding="utf-8")
+            logs = root / "logs"
+            (logs / "sub-01.stdout.log").mkdir(parents=True)
+            manifest = root / "manifest.json"
+            progress = root / "progress.json"
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                status = batch_cli.main([
+                    "--batch-root", str(root / "subjects"), "--output-root", str(root / "outputs"),
+                    "--manifest", str(manifest), "--progress-file", str(progress), "--log-dir", str(logs),
+                    "--python-executable", sys.executable, "--pipeline-script", str(pipeline),
+                    "--execute", "--jobs", "1", "--continue-on-error",
+                ])
+            self.assertEqual(status, 2)
+            batch = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(batch["status"], "failed")
+            failed, completed = batch["results"]
+            self.assertEqual(failed["status_source"], "log_io_error")
+            self.assertIn("Could not write subject logs", failed["manifest_error"])
+            self.assertEqual(completed["status"], "process_completed")
+            final_progress = json.loads(progress.read_text(encoding="utf-8"))
+            self.assertEqual(final_progress["status"], "finished")
+            self.assertEqual(final_progress["running"], [])
+
     def test_processes_overlap_and_forward_multiple_algorithm_choices(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -13,6 +13,7 @@ import sys
 from shared.external_process import (
     external_python_environment,
     is_slicer_python,
+    normalize_slicer_python_launch,
     subprocess_no_window_kwargs,
     text_subprocess_kwargs,
 )
@@ -142,7 +143,8 @@ def run_backend(arguments, *, python_bin=None, env=None, log=None, log_path=None
         stream = log_path.open('w', encoding='utf-8')
     # Own the backend group; upstream owns separate groups for its stage processes.
     try:
-        process = subprocess.Popen(command, cwd=str(BACKEND_ROOT), env=environment,
+        program, launch_args = normalize_slicer_python_launch(command[0], command[1:])
+        process = subprocess.Popen([program, *launch_args], cwd=str(BACKEND_ROOT), env=environment,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    start_new_session=os.name == 'posix',
                                    **subprocess_no_window_kwargs(**text_subprocess_kwargs(bufsize=1)))
@@ -220,7 +222,8 @@ def runtime_info(python_bin=None):
         "print(json.dumps(dict(python=sys.version,executable=sys.executable,"
         "torch=torch.__version__,cuda=torch.version.cuda,numpy=numpy.__version__,"
         "nibabel=nibabel.__version__,SimpleITK=SimpleITK.Version_VersionString(),trimesh=trimesh.__version__)))"]
-    completed = subprocess.run(command, cwd=str(BACKEND_ROOT), env=backend_environment(python_bin=python_bin),
+    program, launch_args = normalize_slicer_python_launch(command[0], command[1:])
+    completed = subprocess.run([program, *launch_args], cwd=str(BACKEND_ROOT), env=backend_environment(python_bin=python_bin),
                                capture_output=True, timeout=60, **subprocess_no_window_kwargs(**text_subprocess_kwargs()))
     if completed.returncode:
         raise RuntimeError('DDSurfer Python runtime probe failed: ' + completed.stderr)

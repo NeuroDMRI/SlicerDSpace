@@ -1102,11 +1102,11 @@ def _run_native_org(config, staging, wma_root, slicer, python, env, manifest, st
                     )
                     code = (
                         f"import runpy, sys\n"
-                        f"sys.path[:0] = {prepend!r}\n"
-                        + (f"sys.path.extend([p for p in {append_bsp!r} if p not in sys.path])\n" if append_bsp else "")
+                        f"sys.path[:0] = {prepend!a}\n"
+                        + (f"sys.path.extend([p for p in {append_bsp!a} if p not in sys.path])\n" if append_bsp else "")
                         + win_dll_setup
                         + _WMA_NUMPY_COMPAT_SNIPPET
-                        + f"sys.argv = {exec_args!r}\n"
+                        + f"sys.argv = {exec_args!a}\n"
                         f"runpy.run_path(sys.argv[0], run_name='__main__')"
                     )
                     return [str(python), "-u", "-c", code]

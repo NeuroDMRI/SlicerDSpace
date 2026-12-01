@@ -8,6 +8,7 @@ import hashlib
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -214,6 +215,75 @@ class ProductOrchestratorTest(unittest.TestCase):
             self.assertEqual(manifest["status"], "failed")
             self.assertEqual(manifest["failure"]["type"], "RuntimeError")
             self.assertEqual(manifest["failure"]["message"], "synthetic stage failure")
+
+    def test_early_failure_archives_previous_execution_under_the_same_name(self) -> None:
+        from shared import ProductOrchestratorConfig, run_subject_products
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subject_root = Path(tmp) / "sub01"
+            _write_valid_raw_subject(subject_root)
+            config = ProductOrchestratorConfig("sub01", subject_root, ("validation",), run_name="repeat",
+                                               brain_mask_backend="provided", execute=True)
+            result = run_subject_products(config)
+            before = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(before["status"], "completed")
+
+            with self.assertRaisesRegex(ValueError, "select_streamlines"):
+                run_subject_products(replace(config, targets=("wma",), select_streamlines=0))
+
+            failed = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(failed["status"], "failed")
+            self.assertNotEqual(failed["run_id"], before["run_id"])
+            self.assertIn("wma", failed["targets"])
+            self.assertEqual(failed["tasks"], [])
+            archived_path = Path(failed["previous_run_records"]["orchestration_manifest"])
+            archived = json.loads(archived_path.read_text(encoding="utf-8"))
+            self.assertEqual(archived["run_id"], before["run_id"])
+            self.assertEqual(archived["status"], "completed")
+            self.assertEqual(archived["tasks"][0]["status"], "passed")
+
+    def test_failure_after_checkpoint_preserves_only_current_attempt_tasks(self) -> None:
+        from shared import ProductOrchestratorConfig, run_subject_products
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subject_root = Path(tmp) / "sub01"
+            _write_valid_raw_subject(subject_root)
+            config = ProductOrchestratorConfig("sub01", subject_root, ("validation",), run_name="repeat",
+                                               brain_mask_backend="provided", execute=True)
+            result = run_subject_products(config)
+            before = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            with mock.patch("shared.orchestrator._write_normalized_task_records",
+                            side_effect=RuntimeError("after validation")):
+                with self.assertRaisesRegex(RuntimeError, "after validation"):
+                    run_subject_products(config)
+
+            failed = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(failed["status"], "failed")
+            self.assertNotEqual(failed["run_id"], before["run_id"])
+            self.assertEqual([(t["name"], t["status"]) for t in failed["tasks"]], [("validation", "passed")])
+            self.assertEqual(len(list((result.run_manifest_path.parent / "history").glob("*/*/*_orchestration_manifest.json"))), 1)
+
+    def test_multi_tracking_plan_failure_uses_one_archive_and_a_new_attempt(self) -> None:
+        from shared import ProductOrchestratorConfig, run_subject_products
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subject_root = Path(tmp) / "sub01"
+            _write_valid_raw_subject(subject_root)
+            config = ProductOrchestratorConfig("sub01", subject_root, ("validation",), run_name="repeat",
+                                               brain_mask_backend="provided", execute=True)
+            result = run_subject_products(config)
+            before = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            with mock.patch("shared.multi_tracking.plan", side_effect=RuntimeError("variant planning failed")):
+                with self.assertRaisesRegex(RuntimeError, "variant planning failed"):
+                    run_subject_products(replace(config, targets=("tractography",), tractography_backend="csd_act,ukf"))
+
+            failed = json.loads(result.run_manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(failed["status"], "failed")
+            self.assertNotEqual(failed["run_id"], before["run_id"])
+            self.assertEqual(failed["tasks"], [])
+            archives = list((result.run_manifest_path.parent / "history").glob("*/*/*_orchestration_manifest.json"))
+            self.assertEqual(len(archives), 1)
+            self.assertEqual(archives[0], Path(failed["previous_run_records"]["orchestration_manifest"]))
 
     def test_dry_run_plans_microstructure_target(self) -> None:
         from shared import ProductOrchestratorConfig, run_subject_products

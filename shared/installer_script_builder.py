@@ -185,7 +185,7 @@ _BOOTSTRAP_BODY = textwrap.dedent(
             return False
         try:
             out = subprocess.check_output(
-                ["sysctl", "-n", "sysctl.proc_translated"],
+                ["/usr/sbin/sysctl", "-n", "sysctl.proc_translated"],
                 stderr=subprocess.DEVNULL,
                 text=True,
                 timeout=2,

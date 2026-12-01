@@ -347,8 +347,10 @@ class CrossPlatformReliabilityTests(unittest.TestCase):
         self.assertEqual(ns["_clean_proxy"]("127.0.0.1:7890"), "http://127.0.0.1:7890")
         self.assertEqual(ns["_clean_proxy"]("http=127.0.0.1:1;https=127.0.0.1:2"), "http://127.0.0.1:2")
         with patch.object(ns["sys"], "platform", "darwin"), patch.object(ns["platform"], "machine", return_value="x86_64"):
-            with patch("subprocess.check_output", return_value="0\n"):
+            with patch("subprocess.check_output", return_value="0\n") as check_output:
                 self.assertTrue(ns["_is_intel_mac"]())
+            # Absolute path: a stripped PATH without /usr/sbin (Rosetta Slicer) must not read as an Intel Mac.
+            self.assertEqual(check_output.call_args.args[0], ["/usr/sbin/sysctl", "-n", "sysctl.proc_translated"])
             with patch("subprocess.check_output", return_value="1\n"):
                 self.assertFalse(ns["_is_intel_mac"]())
         with patch("shutil.disk_usage", return_value=SimpleNamespace(free=100)):
@@ -468,8 +470,10 @@ class CrossPlatformReliabilityTests(unittest.TestCase):
         self.assertEqual(ns["_clean_proxy"]("127.0.0.1:7890"), "http://127.0.0.1:7890")
         self.assertEqual(ns["_clean_proxy"]("http=127.0.0.1:1;https=127.0.0.1:2"), "http://127.0.0.1:2")
         with patch.object(ns["sys"], "platform", "darwin"), patch.object(ns["platform"], "machine", return_value="x86_64"):
-            with patch("subprocess.check_output", return_value="0\n"):
+            with patch("subprocess.check_output", return_value="0\n") as check_output:
                 self.assertTrue(ns["_is_intel_mac"]())
+            # Absolute path: a stripped PATH without /usr/sbin (Rosetta Slicer) must not read as an Intel Mac.
+            self.assertEqual(check_output.call_args.args[0], ["/usr/sbin/sysctl", "-n", "sysctl.proc_translated"])
             with patch("subprocess.check_output", return_value="1\n"):
                 self.assertFalse(ns["_is_intel_mac"]())
         with patch("shutil.disk_usage", return_value=SimpleNamespace(free=100)):

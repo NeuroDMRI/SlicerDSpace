@@ -34,6 +34,33 @@ import numpy as np
 # Run 46100158222: the repo-only CI jobs have no PyTorch; these tests skip there instead of erroring.
 HAS_TORCH = importlib.util.find_spec("torch") is not None
 
+
+def _forget_real_ddsurfer_pred_after(test: unittest.TestCase) -> None:
+    """Undo the real ``anatomy.parcellation.DDSurfer_Pred`` import a test makes (module and package attribute).
+
+    ``from . import DDSurfer_Pred`` prefers the package attribute over sys.modules, so a stale real module
+    defeats later tests that inject a fake through ``patch.dict(sys.modules, ...)``.
+    """
+    name = "anatomy.parcellation.DDSurfer_Pred"
+    had_module, orig_module = name in sys.modules, sys.modules.get(name)
+    pkg = sys.modules.get("anatomy.parcellation")
+    had_attr = pkg is not None and hasattr(pkg, "DDSurfer_Pred")
+    orig_attr = getattr(pkg, "DDSurfer_Pred", None) if had_attr else None
+
+    def _restore() -> None:
+        if had_module:
+            sys.modules[name] = orig_module
+        else:
+            sys.modules.pop(name, None)
+        current = sys.modules.get("anatomy.parcellation")
+        if current is not None:
+            if had_attr:
+                setattr(current, "DDSurfer_Pred", orig_attr)
+            elif hasattr(current, "DDSurfer_Pred"):
+                delattr(current, "DDSurfer_Pred")
+
+    test.addCleanup(_restore)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -399,6 +426,7 @@ class DeepLearningWddmRoutesSimulationTests(unittest.TestCase):
     @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_ddparcel_cpu_accumulation_and_oom_halving_plus_auto_cpu_fallback(self) -> None:
         import torch
+        _forget_real_ddsurfer_pred_after(self)
         from anatomy.parcellation import DDSurfer_Pred as dd_pred
 
         # Verify probability accumulation buffer is allocated on CPU host RAM or disk-backed memmap (0 bytes GPU VRAM)
@@ -1192,6 +1220,38 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
                 self.assertEqual(resolved, "cpu")
                 np.testing.assert_allclose(fa_out, fa_ref, rtol=1e-10, atol=1e-10)
                 self.assertTrue(tmask_out.any())
+
+
+class DDSurferPredImportLeakTests(unittest.TestCase):
+    """The test that imports the real DDSurfer_Pred leaves neither the module nor the package attribute behind."""
+
+    def test_windows_cuda_ddparcel_test_leaves_no_real_ddsurfer_pred_behind(self) -> None:
+        name = "anatomy.parcellation.DDSurfer_Pred"
+        try:
+            import anatomy.parcellation as pkg
+        except ImportError as exc:
+            self.skipTest(f"anatomy.parcellation unavailable: {exc}")
+        saved_module = sys.modules.pop(name, None)
+        had_attr = hasattr(pkg, "DDSurfer_Pred")
+        saved_attr = getattr(pkg, "DDSurfer_Pred", None)
+        if had_attr:
+            delattr(pkg, "DDSurfer_Pred")
+        try:
+            result = unittest.TestResult()
+            DeepLearningWddmRoutesSimulationTests("test_ddparcel_cpu_accumulation_and_oom_halving_plus_auto_cpu_fallback").run(result)
+            if result.skipped:
+                self.skipTest(result.skipped[0][1])
+            self.assertEqual(result.errors + result.failures, [])
+            self.assertNotIn(name, sys.modules)
+            self.assertFalse(hasattr(pkg, "DDSurfer_Pred"))
+        finally:
+            sys.modules.pop(name, None)
+            if hasattr(pkg, "DDSurfer_Pred"):
+                delattr(pkg, "DDSurfer_Pred")
+            if saved_module is not None:
+                sys.modules[name] = saved_module
+            if had_attr:
+                setattr(pkg, "DDSurfer_Pred", saved_attr)
 
 
 if __name__ == "__main__":

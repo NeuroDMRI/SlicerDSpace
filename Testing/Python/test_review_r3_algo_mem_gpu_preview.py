@@ -717,5 +717,37 @@ class TractCloudMultiGpuDeviceTests(unittest.TestCase):
                     exec(TRACTCLOUD_COMPAT_BOOTSTRAP, {})
 
 
+class DDSurferPredImportLeakTests(unittest.TestCase):
+    """The test that imports the real DDSurfer_Pred leaves neither the module nor the package attribute behind."""
+
+    def test_r3_probability_buffer_test_leaves_no_real_ddsurfer_pred_behind(self) -> None:
+        name = "anatomy.parcellation.DDSurfer_Pred"
+        try:
+            import anatomy.parcellation as pkg
+        except ImportError as exc:
+            self.skipTest(f"anatomy.parcellation unavailable: {exc}")
+        saved_module = sys.modules.pop(name, None)
+        had_attr = hasattr(pkg, "DDSurfer_Pred")
+        saved_attr = getattr(pkg, "DDSurfer_Pred", None)
+        if had_attr:
+            delattr(pkg, "DDSurfer_Pred")
+        try:
+            result = unittest.TestResult()
+            DDParcelHostProbabilityBufferTests("test_ddparcel_probability_buffer_uses_fp16_ram_or_memmap_under_tight_ram").run(result)
+            if result.skipped:
+                self.skipTest(result.skipped[0][1])
+            self.assertEqual(result.errors + result.failures, [])
+            self.assertNotIn(name, sys.modules)
+            self.assertFalse(hasattr(pkg, "DDSurfer_Pred"))
+        finally:
+            sys.modules.pop(name, None)
+            if hasattr(pkg, "DDSurfer_Pred"):
+                delattr(pkg, "DDSurfer_Pred")
+            if saved_module is not None:
+                sys.modules[name] = saved_module
+            if had_attr:
+                setattr(pkg, "DDSurfer_Pred", saved_attr)
+
+
 if __name__ == "__main__":
     unittest.main()

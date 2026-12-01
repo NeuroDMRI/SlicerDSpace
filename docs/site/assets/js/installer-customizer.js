@@ -398,7 +398,7 @@
     '    mach = str(platform.machine() or "").lower()',
     '    if mach not in ("x86_64", "amd64"): return False',
     '    try:',
-    '        out = subprocess.check_output(["sysctl", "-n", "sysctl.proc_translated"], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()',
+    '        out = subprocess.check_output(["/usr/sbin/sysctl", "-n", "sysctl.proc_translated"], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()',
     '        if out == "1": return False',
     '    except Exception: pass',
     '    return True',

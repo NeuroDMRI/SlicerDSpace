@@ -633,16 +633,20 @@ def refresh_prepare_inputs_styles(owner: Any, *, dark: bool | None = None) -> No
 def import_dicom_series(config, series):
     """Convert only the chosen series using the standard input importer."""
     from dataclasses import replace
-    import json
     import os
     from pathlib import Path
     import shutil
-    from tempfile import TemporaryDirectory
-
-    from shared.dicom_input import _validate_converted, converter_path
+    from shared.dicom_input import converter_path
+    from shared.external_process import windows_ascii_temp_dir
     from shared.input_import import import_source_signatures, prepare_inputs
 
-    if config.backend == "auto":
+    if config.backend == "auto" and config.output_kind == "compat-nrrd":
+        config = replace(config, backend="dwiconvert")
+    elif config.backend == "auto" and config.dcm2niix_executable is not None:
+        config = replace(config, backend="dcm2niix")
+    elif config.backend == "auto" and config.dwiconvert_executable is not None:
+        config = replace(config, backend="dwiconvert")
+    elif config.backend == "auto":
         backend, executable = converter_path()
         config = replace(config, backend=backend,
                          dcm2niix_executable=executable if backend == "dcm2niix" else None,
@@ -651,8 +655,7 @@ def import_dicom_series(config, series):
     signatures = config.source_signatures
     if signatures is None and not config.dry_run and config.output_kind == "canonical-nifti":
         signatures = import_source_signatures(config, dicom_series=series)
-    with TemporaryDirectory(prefix="slicerdspace-series-") as temporary:
-        staged = Path(temporary)
+    with windows_ascii_temp_dir(prefix="slicerdspace-series-") as staged:
         to_copy = []
         for index, original in enumerate(series["paths"]):
             target = staged / f"{index:08d}.dcm"
@@ -675,35 +678,12 @@ def import_dicom_series(config, series):
                 )
             for original, target in to_copy:
                 shutil.copyfile(original, target)
-        manifest = prepare_inputs(replace(config, source=staged, source_signatures=signatures))
-    if manifest.get("reused"):
-        # FE3: an earlier import may have stopped after its manifest and before this validation ended.
-        if not config.dry_run and config.output_kind == "canonical-nifti":
-            input_dir = config.subject_root / "input"
-            try:
-                _validate_converted(input_dir)
-            except Exception:
-                (input_dir / "input_import_manifest.json").unlink(missing_ok=True)
-                raise
-        return manifest  # the unchanged series is already staged; its receipt stays as it is
-    manifest["plan"]["dicom_series"] = {
-        "source": str(config.source),
-        "series_instance_uid": series["uid"],
-        "instances": [str(path.relative_to(config.source)) for path in series["paths"]],
-    }
-    if not config.dry_run:
-        input_dir = config.subject_root / "input"
-        receipt = input_dir / "input_import_manifest.json"
-        try:
-            if config.output_kind == "canonical-nifti":
-                _validate_converted(input_dir)
-        except Exception:
-            receipt.unlink(missing_ok=True)
-            raise
-        receipt.write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8",
-        )
-    return manifest
+        provenance = {
+            "source": str(config.source),
+            "series_instance_uid": series["uid"],
+            "instances": [str(path.relative_to(config.source)) for path in series["paths"]],
+        }
+        return prepare_inputs(replace(config, source=staged, source_signatures=signatures, dicom_series=provenance))
 
 
 def _assign_dropped_file_paths(owner, field, paths, *, restore_field=False):

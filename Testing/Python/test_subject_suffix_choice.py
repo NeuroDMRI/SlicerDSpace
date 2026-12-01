@@ -711,14 +711,19 @@ class JobChoiceTest(SubjectChoiceCase):
         receipt = self.out / "3167" / "input" / "input_import_manifest.json"
         with patch("shared.dicom_input.converter_path", return_value=("dcm2niix", Path("/converter"))), \
                 patch("shared.input_import._run", side_effect=fake_bad_dcm2niix) as run:
-            # The job is killed after prepare_inputs wrote its completed manifest, before the validation ended.
+            # An interruption during staged validation cannot publish a successful import.
             with patch("shared.dicom_input._validate_converted", side_effect=KeyboardInterrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     execute_request(self.request("dicom", folder, "dicom", series_entry=self.series(folder)))
+            self.assertFalse(receipt.exists())
+            self.assertFalse((receipt.parent / "data.nii.gz").exists())
+            # Simulate a receipt produced by an older importer that did publish before validation.
+            with patch("shared.dicom_input._validate_converted"):
+                execute_request(self.request("dicom", folder, "dicom", series_entry=self.series(folder)))
             self.assertEqual(json.loads(receipt.read_text())["status"], "completed")
             with self.assertRaises(ValueError):
                 execute_request(self.request("dicom", folder, "dicom", series_entry=self.series(folder)))
-            self.assertEqual(run.call_count, 1)  # the retry reached the reuse branch, not a new conversion
+            self.assertEqual(run.call_count, 2)  # the last retry inspected the existing output
         self.assertFalse(receipt.exists())
 
     def test_d3_1_fe3_a_reused_valid_series_import_keeps_the_receipt_bytes(self) -> None:

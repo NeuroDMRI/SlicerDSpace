@@ -63,6 +63,17 @@ Under **Inputs**, select the DWI source directly; import and validation into
 supply an existing mask under **Inputs** or let the selected mask backend (PNL CNN by
 default) generate one. The DTI fit runs inside Slicer; no extra extension is needed for it.
 
+For DICOM, keep one subject and visit per folder and preserve the scanner's subfolders.
+Drop the folder onto **Inputs → DICOM**. If prompted, choose the original directional
+diffusion acquisition by protocol and series number. ADC and FA maps, localizers
+and reverse-phase b0 reference scans serve different purposes. The importer writes
+`data.nii.gz`, `bvals`, `bvecs` and, when available, `dwi.json` under the subject's
+`input/`. Check the recorded echo time, phase-encoding direction and readout time
+before selecting an analysis that requires them.
+From the source checkout, `python scripts/prepare_inputs.py --source DICOM_FOLDER --list-dicom-series`
+lists the UIDs. Import one acquisition with `--source DICOM_FOLDER --dicom-series-uid SERIES_UID
+--subject-root SUBJECT_FOLDER --subject-id SUBJECT_ID` using the same script.
+
 Under **Analysis**, tick the stages you need. The plugin adds required upstream
 prerequisites automatically; preprocessing is never added unless ticked.
 When you click **Run SlicerDSpace**, preflight dependency checks run for the selected

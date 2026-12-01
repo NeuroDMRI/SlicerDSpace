@@ -140,7 +140,8 @@ class DicomRootTests(unittest.TestCase):
             config = ProductOrchestratorConfig("subject", root, ("validation",), execute=False)
             with patch("shared.dicom_input.prepare_dicom_root") as convert, \
                     patch("shared.dicom_input.converter_path", side_effect=FileNotFoundError("converter absent")):
-                run_subject_products(config)
+                result = run_subject_products(config)
+            self.assertEqual([(task.name, task.status) for task in result.tasks], [("validation", "planned")])
             convert.assert_not_called()
             self.assertFalse((root / "input").exists())
 

@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -36,7 +36,6 @@ ImportOutputKind = Literal["canonical-nifti", "compat-nrrd"]
 CANONICAL_INPUT_FILES = ("data.nii.gz", "bvals", "bvecs")
 NIFTI_SUFFIXES = (".nii", ".nii.gz")
 NRRD_SUFFIXES = (".nrrd", ".nhdr")
-DICOM_SUFFIXES = (".dcm", ".ima")
 
 
 @dataclass(frozen=True)
@@ -61,6 +60,7 @@ class InputImportConfig:
     # D3: the identity of the user's real source, given by a wrapper that imports a temporary copy of it
     # (detached NRRD header, chosen DICOM series). None: prepare_inputs computes it from ``source``.
     source_signatures: dict[str, Any] | None = None
+    dicom_series: dict[str, Any] | None = None
 
 
 def detect_import_source_kind(path: Path) -> ImportSourceKind:
@@ -73,8 +73,6 @@ def detect_import_source_kind(path: Path) -> ImportSourceKind:
             return "canonical"
         if all((resolved / name).is_file() for name in CANONICAL_INPUT_FILES):
             return "canonical"
-        if _directory_has_dicom_like_files(resolved):
-            return "dicom"
         return "dicom"
     name = resolved.name.lower()
     if name.endswith(NRRD_SUFFIXES):
@@ -82,18 +80,6 @@ def detect_import_source_kind(path: Path) -> ImportSourceKind:
     if name.endswith(NIFTI_SUFFIXES):
         return "nifti"
     raise ValueError(f"Unsupported import source: {path}")
-
-
-def _directory_has_dicom_like_files(path: Path) -> bool:
-    try:
-        for child in path.iterdir():
-            if child.is_file() and (child.suffix.lower() in DICOM_SUFFIXES or not child.suffix):
-                return True
-            if child.is_dir() and _directory_has_dicom_like_files(child):
-                return True
-    except OSError:
-        return False
-    return False
 
 
 def packaged_dcm2niix() -> Path | None:
@@ -415,11 +401,30 @@ def _nrrd_import_gradients_current(source: Path, targets: dict[str, Path]) -> bo
 
 
 def _normalize_dcm2niix_outputs(input_dir: Path, *, force: bool, dry_run: bool) -> list[dict[str, str]]:
-    expected = {
-        "data.bval": "bvals",
-        "data.bvec": "bvecs",
-        "data.json": "dwi.json",
-    }
+    # dcm2niix can add a suffix when another series (e.g. a localizer) used
+    # the requested basename first. Keep the image and all sidecars together.
+    stem = "data"
+    image_name = "data.nii.gz"
+    if not dry_run:
+        candidates = []
+        for image in sorted(input_dir.glob("*.nii*")):
+            if not image.name.endswith((".nii", ".nii.gz")):
+                continue
+            name = image.name.removesuffix(".gz").removesuffix(".nii")
+            bval, bvec = (input_dir / (name + suffix) for suffix in (".bval", ".bvec"))
+            if bval.is_file() != bvec.is_file():
+                raise ValueError(f"Incomplete DICOM diffusion gradients for {image.name}; select the original DWI series.")
+            if bval.is_file():
+                candidates.append((image, name))
+        if len(candidates) != 1:
+            raise ValueError(f"Found {len(candidates)} image(s) with diffusion gradients; "
+                             "select exactly one original directional DWI series in the DICOM folder.")
+        image, stem = candidates[0]
+        image_name = image.name
+    expected = {}
+    if image_name != "data.nii.gz":
+        expected[image_name] = "data.nii.gz"
+    expected.update({stem + ".bval": "bvals", stem + ".bvec": "bvecs", stem + ".json": "dwi.json"})
     actions: list[dict[str, str]] = []
     for source_name, target_name in expected.items():
         source = input_dir / source_name
@@ -430,7 +435,11 @@ def _normalize_dcm2niix_outputs(input_dir: Path, *, force: bool, dry_run: bool) 
         if source.is_file():
             if target.exists() and not force:
                 raise FileExistsError(f"Refusing to overwrite existing file: {target}")
-            source.replace(target)
+            if source.suffix == ".nii":
+                with source.open("rb") as raw, gzip.open(target, "wb") as compressed:
+                    shutil.copyfileobj(raw, compressed, length=1024 * 1024)
+            else:
+                source.replace(target)
     return actions
 
 
@@ -461,6 +470,8 @@ def build_import_plan(config: InputImportConfig) -> dict[str, Any]:
         dcm2niix_executable=config.dcm2niix_executable,
         dwiconvert_executable=config.dwiconvert_executable,
     )
+    if source_kind == "dicom" and config.output_kind == "compat-nrrd" and backend != "dwiconvert":
+        raise ValueError("DICOM export to compatibility NRRD requires DWIConvert.")
     targets = _canonical_targets(subject_root)
     command: list[str] | None = None
 
@@ -469,6 +480,12 @@ def build_import_plan(config: InputImportConfig) -> dict[str, Any]:
             _resolve_executable(config.dcm2niix_executable, "dcm2niix"),
             "-z",
             "y",
+            "-b",
+            "y",
+            "-w",
+            "2",
+            "-d",
+            "9",
             "-ba",
             "y",
             "-f",
@@ -534,7 +551,8 @@ def build_import_plan(config: InputImportConfig) -> dict[str, Any]:
         "kind": "slicerdsurfer_input_import_plan",
         "version": 1,
         "subject_id": config.subject_id,
-        "source": source.as_posix(),
+        "source": config.dicom_series["source"] if config.dicom_series else source.as_posix(),
+        **({"dicom_series": config.dicom_series} if config.dicom_series else {}),
         "source_kind": source_kind,
         "backend": backend,
         "output_kind": config.output_kind,
@@ -1259,6 +1277,21 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
     source = config.source.expanduser().resolve()
     source_kind = plan["source_kind"]
     backend = plan["backend"]
+    if source_kind == "dicom" and config.dicom_series is None and not config.dry_run:
+        from shared.dicom_input import scan_series
+        series = scan_series(source)
+        studies = {item["study_uid"] for item in series if item.get("study_uid")}
+        if len(studies) > 1 or sum(item["hint"] == "diffusion_candidate" for item in series) > 1:
+            raise ValueError("Multiple DICOM studies or diffusion acquisitions; select one original series "
+                             "or pass --dicom-series-uid to the input preparation command.")
+        if backend in {"dwiconvert", "mrconvert"}:
+            if len(series) > 1:
+                raise ValueError(f"{backend} requires a single DICOM series directory or --dicom-series-uid.")
+            if series:
+                from shared.ui_prepare_inputs import import_dicom_series
+                return import_dicom_series(replace(config, source=source, backend=backend), series[0])
+        if backend == "dcm2niix" and any(len(path.relative_to(source).parts) > 10 for item in series for path in item["paths"]):
+            raise ValueError("Deeply nested DICOM input; select the series in Slicer or use --dicom-series-uid.")
     source_sigs = None
     if not config.dry_run and config.output_kind == "canonical-nifti":
         source_sigs = (dict(config.source_signatures) if config.source_signatures is not None
@@ -1281,6 +1314,13 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
             if old_signatures:  # reused once: the manifest now records the data file, so the next edit is seen
                 saved = {**saved, "source_signatures": source_sigs}
                 _write_manifest_atomic(targets["manifest"], saved)
+            if source_kind == "dicom":
+                from shared.dicom_input import _validate_converted
+                try:
+                    _validate_converted(targets["input_dir"])
+                except Exception:
+                    targets["manifest"].unlink(missing_ok=True)
+                    raise
             return {**saved, "status": "completed", "reused": True, "runtime_seconds": 0.0}
     if not config.dry_run and not config.force:
         if config.output_kind == 'compat-nrrd':
@@ -1424,27 +1464,13 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
                     command_result = _run(staged_command, dry_run=False, cwd=cwd)
                 if backend == "dcm2niix":
                     plan["postprocess"] = _normalize_dcm2niix_outputs(stage_dir, force=True, dry_run=False)
-                    # Reject ambiguous multi-series DICOM conversions inside the staging directory
-                    # before copying canonical files so extra series are never silently dropped.
-                    staged_series: list[Path] = []
-                    for image in sorted(stage_dir.glob("*.nii*")):
-                        stem = image.name[:-7] if image.name.endswith(".nii.gz") else image.stem
-                        grads = (
-                            (stage_dir / "bvals", stage_dir / "bvecs")
-                            if stem == "data" and (stage_dir / "bvals").is_file()
-                            else (stage_dir / f"{stem}.bval", stage_dir / f"{stem}.bvec")
-                        )
-                        if all(path.is_file() for path in grads):
-                            staged_series.append(image)
-                    if len(staged_series) > 1 or (len(staged_series) == 1 and staged_series[0].name != "data.nii.gz"):
-                        raise ValueError(
-                            "DICOM conversion must yield exactly one unambiguous DWI series with gradients; "
-                            "select a single diffusion series directory."
-                        )
                     # Record canonical postprocess paths for downstream consumers.
                     for action in plan["postprocess"]:
                         action["source"] = (targets["input_dir"] / Path(action["source"]).name).as_posix()
                         action["target"] = (targets["input_dir"] / Path(action["target"]).name).as_posix()
+                if source_kind == "dicom":
+                    from shared.dicom_input import _validate_converted
+                    _validate_converted(stage_dir, canonicalize_vectors=True)
                 if config.mask_path is not None and staged_targets["dwi"].is_file():
                     import nibabel as nib
 

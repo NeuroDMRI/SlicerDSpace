@@ -60,6 +60,13 @@ PY
 在 **Inputs（输入）** 中直接选择 DWI 数据源即可，点击运行后会自动导入并校验至 `<subject>/input/`。脑掩膜是可选的：
 既可在 **Inputs** 中提供已有掩膜，也可留空交由所选掩膜后端（默认 PNL CNN）生成。DTI 拟合在 Slicer 内部完成，不需要额外扩展。
 
+DICOM 建议按“受试者 / 访视”整理，每次检查保留扫描仪导出的子目录。将整份检查拖到 **Inputs → DICOM**，
+出现序列列表时，根据协议名和序列号选择原始方向性扩散采集。ADC、FA、定位像和反向相位编码 b0 有各自用途。
+导入后，受试者的 `input/` 包含 `data.nii.gz`、`bvals`、`bvecs`，以及转换器能提供的 `dwi.json`。
+如果后续分析需要回波时间、相位编码方向或总读出时间，请与采集记录核对。
+在源码目录运行 `python scripts/prepare_inputs.py --source DICOM_FOLDER --list-dicom-series` 可列出序列 UID。
+随后用同一脚本传入 `--source DICOM_FOLDER --dicom-series-uid SERIES_UID --subject-root SUBJECT_FOLDER --subject-id SUBJECT_ID`，即可单独导入所选采集。
+
 在 **Analysis（分析）** 下勾选所需阶段，插件会自动加入必需的前置步骤；预处理不会在未勾选时被加入。
 
 点击 **Run SlicerDSpace** 时，系统会先对所选阶段执行依赖预检（仅尝试 DTI 不必安装 MRtrix3、FSL 或 FreeSurfer；

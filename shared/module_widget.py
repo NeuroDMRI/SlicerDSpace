@@ -1834,12 +1834,14 @@ class SharedWidgetMixin:
         external_paths = self._environment_dependency_path_kwargs()
         mrtrix_bin_dir = external_paths.get("mrtrix_bin_dir") or external_paths.get("preprocessing_mrtrix_bin_dir")
         mrconvert = (Path(mrtrix_bin_dir) / "mrconvert") if mrtrix_bin_dir else None
-        try:
-            from tractography.ukf import resolve_executable
+        dwiconvert = None
+        if source_kind == "nrrd":
+            try:
+                from tractography.ukf import resolve_executable
 
-            dwiconvert = resolve_executable(name="DWIConvert")
-        except Exception:
-            dwiconvert = None
+                dwiconvert = resolve_executable(name="DWIConvert")
+            except RuntimeError:
+                pass
 
         return InputImportConfig(
             source=source,
@@ -3152,16 +3154,21 @@ class SharedWidgetMixin:
                 return
             index = 0
             if len(series) > 1:
+                hints = {
+                    "diffusion_candidate": " · 疑似 DWI" if zh else " · likely DWI",
+                    "map_or_localizer": " · 参数图 / 定位像" if zh else " · map / localizer",
+                }
                 labels = [
-                    f"{idx + 1}. {entry['description']} · {entry['frames']} "
-                    + ("幅影像" if zh else "images")
-                    + (f" · {entry['acquisition_time']}" if entry["acquisition_time"] else "")
+                    f"{idx + 1}. {entry['description']}" + hints.get(entry.get("hint"), "")
+                    + (f" · #{entry['number']}" if entry.get("number") else "")
+                    + f" · {entry['frames']} " + ("帧" if zh else "frames")
+                    + (f" · {entry['acquisition_time']}" if entry.get("acquisition_time") else "")
                     for idx, entry in enumerate(series)
                 ]
                 picked = qt.QInputDialog.getItem(
-                    self.parent, "DICOM", "选择序列" if zh else "Select series", labels, 0, False,
+                    self.parent, "DICOM", "选择原始扩散序列" if zh else "Select the original diffusion series", labels, 0, False,
                 )
-                label = picked[0] if isinstance(picked, tuple) else picked
+                label = (picked[0] if picked[1] else "") if isinstance(picked, tuple) else picked
                 if not label:
                     reset_import_controls()
                     status_label.hide()

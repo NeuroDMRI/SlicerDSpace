@@ -264,6 +264,7 @@ def _resolve_roi_label_map(config: MicrostructureConfig) -> Path | None:
             raise FileNotFoundError(f"ROI label map not found: {roi_path}")
         return roi_path
 
+    from anatomy.parcellation.pipeline import resolve_automatic_ddparcel_atlas
     from shared.io_layout import subject_layout
     raw_bundle = getattr(config, "raw_input_bundle", None)
     raw_cache_root = getattr(raw_bundle, "cache_root", None) if raw_bundle is not None else None
@@ -285,10 +286,7 @@ def _resolve_roi_label_map(config: MicrostructureConfig) -> Path | None:
     ]
     if not directory.exists() and not directory.is_symlink():
         default_candidates.append(layout.outputs / "ddparcel" / f"{config.subject_id}-DDSurfer-wmparc.nii.gz")
-    for default_path in default_candidates:
-        if default_path.is_file():
-            return default_path
-    return None
+    return resolve_automatic_ddparcel_atlas(stage_parcel_dir, default_candidates)
 
 
 def _resolve_lut_path(config: MicrostructureConfig) -> Path | None:
@@ -1190,13 +1188,12 @@ def _compute_free_water_maps_impl(
         and getattr(type(fw_model), "fit", None) is _ORIG_FW_FIT
         and "fit" not in fw_model.__dict__
     )
-    resolved_fw_device = _resolve_fw_device(config.free_water_device) if use_batch_wls else "cpu"
+    fw_req_raw = str(getattr(config, "free_water_device", "auto") or "auto").strip().lower()
+    fw_explicit_cuda = fw_req_raw == "cuda" or fw_req_raw.startswith("cuda:")
+    resolved_fw_device = _resolve_fw_device(fw_req_raw) if use_batch_wls else "cpu"
+    fit_devices: set[str] = set()
     if use_batch_wls:
-        fit_implementation = {
-            **fit_implementation,
-            "batched_wls": True,
-            "device": resolved_fw_device,
-        }
+        fit_implementation.update(batched_wls=True, requested_device=fw_req_raw)
     _emit(f"[Microstructure] Free Water dispatch: {fit_implementation}", log)
 
     rounded_shells = np.unique(np.round(bvals / 100.0) * 100.0).astype(int).tolist()
@@ -1283,9 +1280,13 @@ def _compute_free_water_maps_impl(
         data_chunk = np.asarray(dwi_img.dataobj[:, :, z_start:z_stop, :], dtype=np.float32)
         voxel_signals = data_chunk.reshape(-1, gradient_count)[mask_chunk.reshape(-1)]
         if use_batch_wls:
-            fw_req_raw = str(getattr(config, "free_water_device", "auto") or "auto").strip().lower()
-            fw_explicit_cuda = fw_req_raw == "cuda" or fw_req_raw.startswith("cuda:")
-            fit, _ = wls_batch_fit(fw_model, voxel_signals, device=resolved_fw_device, explicit_cuda=fw_explicit_cuda)
+            fit, actual_device = wls_batch_fit(
+                fw_model, voxel_signals, device=resolved_fw_device, explicit_cuda=fw_explicit_cuda,
+            )
+            if actual_device == "dipy_fallback":
+                actual_device = "cpu"
+            fit_devices.add(actual_device)
+            fit_implementation["device"] = actual_device if len(fit_devices) == 1 else "mixed"
         else:
             fit_kwargs: dict[str, object] = {"engine": engine}
             if n_jobs is not None:
@@ -1293,6 +1294,7 @@ def _compute_free_water_maps_impl(
             if vox_per_chunk is not None:
                 fit_kwargs["vox_per_chunk"] = int(vox_per_chunk)
             fit = fw_model.fit(voxel_signals, **fit_kwargs)
+            fit_implementation["device"] = "cpu"
 
         fwf, fw_fa, fw_md, valid_tissue, invalid_count = _sanitize_free_water_scalars(
             fit.f,

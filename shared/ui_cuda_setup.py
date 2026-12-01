@@ -382,9 +382,9 @@ def build_cuda_pytorch_setup_command(
     }
     write_json(request_path, payload)
 
-    setup_cmd_fn = getattr(owner, "_setup_python_command", None)
-    if callable(setup_cmd_fn):
-        program, prefix = setup_cmd_fn(None)
+    launcher = getattr(owner, "_slicer_launcher_program", None)
+    if callable(launcher):
+        program, prefix = launcher(), ["--launch", "PythonSlicer"]
     else:
         program, prefix = sys.executable, []
 

@@ -63,7 +63,7 @@ if a.sub_02_waits_for_recorded_sub_01 and a.subject_id == "sub-02":
 failed = a.fail_first and a.subject_id == "sub-01"
 time.sleep(.02 if failed else .2)
 dest = Path(a.output_root)
-dest.mkdir(parents=True)
+dest.mkdir(parents=True, exist_ok=True)
 (dest / "receipt.json").write_text(json.dumps(dict(id=a.subject_id, start=started, end=time.time(), extra=extra)))
 print(a.subject_id)
 sys.exit(3 if failed else 0)
@@ -102,6 +102,21 @@ sys.exit(3 if failed else 0)
             logs = [Path(item["stdout_log"]) for item in manifest["results"]]
             self.assertEqual(len(set(logs)), 3)
             self.assertTrue(all(path.read_text().strip() in ("sub-01", "sub-02", "sub-03") for path in logs))
+
+    def test_default_subject_logs_are_isolated_on_a_second_batch_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            status, first = self.run_fake_batch(root)
+            self.assertEqual(status, 0)
+            first_logs = {Path(item["stdout_log"]) for item in first["results"]}
+            for path in first_logs:
+                with path.open("a", encoding="utf-8") as stream:
+                    stream.write("first batch\n")
+
+            status, second = self.run_fake_batch(root)
+            self.assertEqual(status, 0)
+            self.assertTrue(first_logs.isdisjoint(Path(item["stdout_log"]) for item in second["results"]))
+            self.assertTrue(all(path.read_text(encoding="utf-8").endswith("first batch\n") for path in first_logs))
 
     def test_fail_fast_still_records_every_already_started_process(self):
         # sub-02 finishes only after the driver has recorded sub-01's failure (its "[Batch] done sub-01" line). Before,

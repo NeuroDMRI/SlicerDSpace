@@ -136,6 +136,30 @@ class ModelGranularityTests(unittest.TestCase):
                         raise ValueError('bad input')
             self.assertEqual(json.loads((folder/'io_state.json').read_text()), dict(active=[], waiting=[]))
 
+    def test_nested_gpu_stage_reuses_the_current_guard_permit(self):
+        from contextlib import nullcontext
+        from shared.cohort_io import GPU_ENV, gpu_admission, gpu_guard_allows_gpu
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {GPU_ENV: tmp}):
+            with patch('shared.cohort_io._admission', side_effect=lambda *_: nullcontext()) as admission:
+                self.assertFalse(gpu_guard_allows_gpu())
+                with gpu_admission('preprocessing', True):
+                    with gpu_admission('brain_mask', True):
+                        self.assertTrue(gpu_guard_allows_gpu())
+                admission.assert_called_once_with('preprocessing', Path(tmp).resolve(), 'gpu')
+                self.assertFalse(gpu_guard_allows_gpu())
+
+    def test_non_finite_gpu_values_do_not_discard_valid_sample_fields(self):
+        from subprocess import CompletedProcess
+        responses = [CompletedProcess([], 0, 'GPU-test, NaN, 4000\n'),
+                     CompletedProcess([], 0, '123, Inf, GPU-test\n')]
+        with patch('shared.cohort_telemetry.subprocess.run', side_effect=responses):
+            row = gpu_sample({123}, executable='nvidia-smi')
+        self.assertIsNone(row['owned_vram_mib'])
+        self.assertIsNone(row['devices'][0]['utilization_percent'])
+        self.assertEqual(row['devices'][0]['used_mib'], 4000)
+        json.dumps(row, allow_nan=False)
+
     def test_unavailable_gpu_is_missing_data_not_zero_utilization(self):
         with patch('shared.cohort_telemetry.shutil.which', return_value=None):
             row = gpu_sample(set())

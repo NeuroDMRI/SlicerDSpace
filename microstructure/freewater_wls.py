@@ -131,7 +131,7 @@ def _resolve_fw_device(device: str) -> str:
 
 
 def wls_batch_fit(model, signals, *, device: str = "cpu", explicit_cuda: bool | None = None):
-    """Chunk-vectorized Free-Water WLS fusing protocol reuse, column scaling, and optional CUDA fp64."""
+    """Fit a Free-Water WLS slab and return its fit and actual execution backend."""
     W = model.design_matrix
     signals = np.asarray(signals)
     if (
@@ -171,7 +171,7 @@ def wls_batch_fit(model, signals, *, device: str = "cpu", explicit_cuda: bool | 
     n_vox = len(signals)
     out = np.zeros((n_vox, 13), dtype=np.float64)
     if n_vox == 0:
-        return fwdti.FreeWaterTensorFit(model, out), resolved_device
+        return fwdti.FreeWaterTensorFit(model, out), "cpu"
 
     b0_mask = model.gtab.b0s_mask
     S0_all = np.mean(signals[:, b0_mask], axis=1)
@@ -185,7 +185,7 @@ def wls_batch_fit(model, signals, *, device: str = "cpu", explicit_cuda: bool | 
 
     fast_indices = np.flatnonzero(valid_fast)
     if len(fast_indices) == 0:
-        return fwdti.FreeWaterTensorFit(model, out), resolved_device
+        return fwdti.FreeWaterTensorFit(model, out), "cpu"
 
     if explicit_cuda is None:
         req_dev = str(device or "auto").strip().lower()
@@ -311,19 +311,23 @@ def wls_batch_fit(model, signals, *, device: str = "cpu", explicit_cuda: bool | 
                 out[ids] = sub_out
 
             def _cpu_fw_fallback(start: int, stop: int) -> None:
-                nonlocal resolved_device
                 ids = fast_indices[start:stop]
                 cpu_fit, _ = wls_batch_fit(model, signals[ids], device="cpu")
                 out[ids] = np.asarray(cpu_fit.model_params)
-                resolved_device = "cpu"
 
-            run_cuda_chunked_with_oom_fallback(
+            execution = run_cuda_chunked_with_oom_fallback(
                 len(fast_indices),
                 batch_size,
                 _cuda_fw_step,
                 min_chunk=128,
                 cpu_fallback_fn=None if explicit_cuda else _cpu_fw_fallback,
             )
+            if execution["chunks"] == 0:
+                actual_device = "cpu"
+            elif execution["cpu_fallback_items"] or len(fast_indices) < n_vox:
+                actual_device = "mixed"
+            else:
+                actual_device = resolved_device
         except BaseException as exc:
             if explicit_cuda or not is_cuda_oom(exc):
                 raise
@@ -332,11 +336,11 @@ def wls_batch_fit(model, signals, *, device: str = "cpu", explicit_cuda: bool | 
             empty_cuda_cache_safely()
             cpu_fit, _ = wls_batch_fit(model, signals[fast_indices], device="cpu")
             out[fast_indices] = np.asarray(cpu_fit.model_params)
-            resolved_device = "cpu"
+            actual_device = "cpu"
         finally:
             del W_t, W_eq, fwsig_t, fs0_1d
             empty_cuda_cache_safely()
-        return fwdti.FreeWaterTensorFit(model, out), resolved_device
+        return fwdti.FreeWaterTensorFit(model, out), actual_device
 
     # CPU batched path
     WT = np.ascontiguousarray(W.T)

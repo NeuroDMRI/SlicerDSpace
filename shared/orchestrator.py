@@ -1074,7 +1074,7 @@ def _ddparcel_stage_dir(layout) -> Path:
     return _try_dir_with_marker(
         layout.stage_cache("01_anatomical_priors/brain_parcellation"),
         legacy,
-        ("ddparcel_qc.json",),
+        ("ddparcel_qc.json", "ddparcel_preparation.json"),
     )
 
 
@@ -2479,6 +2479,8 @@ def _recorded_source_dwi(path: Path, key: str) -> Optional[str]:
 
 
 def _resolve_parcellation(subject_root: Path, subject_id: str, output_root: Optional[Path] = None) -> Optional[Path]:
+    from anatomy.parcellation.pipeline import resolve_automatic_ddparcel_atlas
+
     layout = subject_layout(subject_root, output_root=output_root)
     stage_dir = _ddparcel_stage_dir(layout)
     directory = layout.anatomy_input_dir("ddparcel")
@@ -2495,7 +2497,7 @@ def _resolve_parcellation(subject_root: Path, subject_id: str, output_root: Opti
             subject_root / ".legacy_flat_outputs" / "ddparcel" / f"{subject_id}-DDSurfer-wmparc.nii.gz",
             subject_root / "parcellation" / "wmparc.nii.gz",
         ])
-    return next((path for path in candidates if path.is_file()), None)
+    return resolve_automatic_ddparcel_atlas(layout.stage_cache("01_anatomical_priors/brain_parcellation"), candidates)
 
 
 def _repo_root() -> Path:

@@ -32,8 +32,12 @@ def _packaging_api():
 
 def installed_versions():
     _, _, canonicalize_name = _packaging_api()
-    return {canonicalize_name(item.metadata["Name"]): item.version
-            for item in importlib.metadata.distributions() if item.metadata.get("Name")}
+    versions = {}
+    for item in importlib.metadata.distributions():
+        name = item.metadata.get("Name")
+        if name:
+            versions.setdefault(canonicalize_name(name), item.version)
+    return versions
 
 
 def requirement_satisfied(value):
@@ -380,11 +384,68 @@ def _torch_cuda_build_satisfied() -> bool:
     if "+cu" in version:
         return True
     try:
-        import torch
+        from shared.bundled_python import site_dir_has_cuda_torch
 
-        return bool(getattr(getattr(torch, "version", None), "cuda", None))
-    except Exception:
+        spec = importlib.util.find_spec("torch")
+        return bool(spec and any(
+            site_dir_has_cuda_torch(Path(location).parent)
+            for location in (spec.submodule_search_locations or ())
+        ))
+    except (ImportError, ValueError):
         return False
+
+
+def _install_protected_cuda_wheels(requirements, *, index_url, constraints, temporary):
+    """Resolve and download the CUDA wheels before pip can replace an installed package."""
+    from zipfile import ZipFile
+    from shared.bundled_python import activate_bundled_python, bundled_site_packages_dirs
+
+    try:
+        from packaging.utils import parse_wheel_filename
+    except ModuleNotFoundError:
+        from pip._vendor.packaging.utils import parse_wheel_filename
+
+    destination = Path(temporary) / "wheels"
+    destination.mkdir()
+    env = os.environ.copy()
+    # This worker may have reactivated the bundled CPU packages after being spawned.
+    # Keep that fallback out of pip's environment so it only sees the installation it can modify.
+    bundled = {_norm_path(path) for path in bundled_site_packages_dirs()}
+    env["PYTHONPATH"] = os.pathsep.join(
+        entry for entry in env.get("PYTHONPATH", "").split(os.pathsep)
+        if entry and _norm_path(entry) not in bundled
+        and "bundled-python" not in {part.lower() for part in Path(entry).parts}
+    )
+    for key in ("SLICERDSPACE_BUNDLED_PYTHON_ROOT", "SLICERDSPACE_BUNDLED_SITE_PACKAGES"):
+        env.pop(key, None)
+    pip = [sys.executable, "-m", "pip"]
+    kwargs = subprocess_no_window_kwargs(check=True, env=env)
+    subprocess.run(
+        [*pip, "download", "--no-cache-dir", "--only-binary", ":all:", "--index-url", index_url,
+         "--constraint", str(constraints), "--dest", str(destination), "--", *requirements],
+        **kwargs,
+    )
+    wheels = {}
+    versions = {}
+    for wheel in destination.glob("*.whl"):
+        name, version, _, _ = parse_wheel_filename(wheel.name)
+        wheels[name] = wheel
+        versions[name] = version
+    names = [_requirement_canonical_name(requirement) for requirement in requirements]
+    if any(name not in wheels for name in names):
+        raise RuntimeError("The CUDA wheel download did not provide every requested PyTorch package.")
+    if not str(versions["torch"].local or "").startswith("cu"):
+        with ZipFile(wheels["torch"]) as archive:
+            if not {"torch/lib/torch_cuda.dll", "torch/lib/libtorch_cuda.so"}.intersection(archive.namelist()):
+                raise RuntimeError("The selected wheel source did not provide CUDA-enabled PyTorch.")
+    subprocess.run(
+        [*pip, "install", "--no-index", "--find-links", str(destination), "--no-cache-dir",
+         "--upgrade-strategy", "only-if-needed", "--constraint", str(constraints),
+         "--", *(str(wheels[name]) for name in names)],
+        **kwargs,
+    )
+    # A CPU bundle that had precedence before installation may now need to be demoted.
+    activate_bundled_python()
 
 
 def install_requirements(
@@ -403,6 +464,7 @@ def install_requirements(
     requirements = tuple(dict.fromkeys(requirements))
     before = installed_versions()
     backend = "already_satisfied"
+    extension_cuda_backends = ()
     want_cuda_torch = bool(require_cuda_torch or replace_cpu_torch or direct_cuda_wheel)
     need_cuda_torch = want_cuda_torch and not _torch_cuda_build_satisfied()
     if not direct_cuda_wheel and torch_minimum and (
@@ -418,7 +480,7 @@ def install_requirements(
         if PyTorchUtils is not None:
             logic = PyTorchUtils.PyTorchUtilsLogic()
             install_kwargs = {"askConfirmation": False, "torchVersionRequirement": ">=" + torch_minimum}
-            uninstall_before_reinstall = False
+            use_extension_install = True
             if need_cuda_torch:
                 import inspect
 
@@ -435,26 +497,27 @@ def install_requirements(
                 elif "force" in params:
                     install_kwargs["force"] = True
                 elif "torch" in before and callable(getattr(logic, "uninstallTorch", None)):
-                    # Upstream SlicerPyTorch installTorch delegates to light-the-torch without
-                    # --force-reinstall; uninstall CPU torch first so pip replaces it with CUDA.
-                    uninstall_before_reinstall = True
-            if uninstall_before_reinstall:
-                logic.uninstallTorch()
+                    # Stock SlicerPyTorch cannot force replacement. Reuse its detected backends
+                    # and stage the wheels, instead of uninstalling the working packages first.
+                    use_extension_install = False
+                    extension_cuda_backends = tuple(
+                        backend for backend in install_kwargs.get("forceComputationBackend", "").split(",") if backend
+                    )
+            if use_extension_install:
+                torch = logic.installTorch(**install_kwargs)
                 importlib.invalidate_caches()
-            torch = logic.installTorch(**install_kwargs)
-            importlib.invalidate_caches()
-            if (
-                torch is None
-                or not requirement_satisfied("torch>=" + torch_minimum)
-                or (torchvision_required and not requirement_satisfied("torchvision"))
-                or (need_cuda_torch and not _torch_cuda_build_satisfied())
-            ):
-                raise RuntimeError(
-                    "PyTorch extension could not prepare a compatible CUDA torch build"
-                    if need_cuda_torch
-                    else "PyTorch extension could not prepare a compatible torch build"
-                )
-            backend = "PyTorch_extension"
+                if (
+                    torch is None
+                    or not requirement_satisfied("torch>=" + torch_minimum)
+                    or (torchvision_required and not requirement_satisfied("torchvision"))
+                    or (need_cuda_torch and not _torch_cuda_build_satisfied())
+                ):
+                    raise RuntimeError(
+                        "PyTorch extension could not prepare a compatible CUDA torch build"
+                        if need_cuda_torch
+                        else "PyTorch extension could not prepare a compatible torch build"
+                    )
+                backend = "PyTorch_extension"
     cuda_torch_pending = want_cuda_torch and not _torch_cuda_build_satisfied()
     missing = [
         item
@@ -498,7 +561,7 @@ def install_requirements(
                 if explicit_index:
                     index_url = explicit_index
                 else:
-                    detected_cuda = _detect_host_cuda_backends()
+                    detected_cuda = extension_cuda_backends or _detect_host_cuda_backends()
                     flavor = _select_pytorch_wheel_index_flavor(detected_cuda)
                     if not flavor:
                         raise RuntimeError(
@@ -508,36 +571,12 @@ def install_requirements(
                     index_url = f"https://download.pytorch.org/whl/{flavor}"
                 backend = "python_subprocess_cuda_wheel"
                 if protected:
-                    # Inside Slicer's Python, avoid --force-reinstall (which would reinstall Slicer's
-                    # numpy/pillow) and disable pip's wheel cache (~2.7 GB savings). Uninstall any
-                    # pre-existing torch/torchvision in Slicer's site-packages first, then install
-                    # strictly from the CUDA index (never passing --extra-index-url PyPI).
-                    existing_torch = [pkg for pkg in ("torch", "torchvision", "torchaudio") if pkg in before]
-                    if existing_torch:
-                        subprocess.run(
-                            [sys.executable, "-m", "pip", "uninstall", "-y", *existing_torch],
-                            check=False,
-                            **subprocess_no_window_kwargs(),
-                        )
-                    install_torch_reqs = _windows_safe_torch_requirements(torch_missing)
-                    subprocess.run(
-                        [
-                            sys.executable,
-                            "-m",
-                            "pip",
-                            "install",
-                            "--no-cache-dir",
-                            "--upgrade-strategy",
-                            "only-if-needed",
-                            "--index-url",
-                            index_url,
-                            "--constraint",
-                            str(constraints),
-                            "--",
-                            *install_torch_reqs,
-                        ],
-                        check=True,
-                        **subprocess_no_window_kwargs(),
+                    requested_torch = {_requirement_canonical_name(item) for item in torch_missing}
+                    companions = [name for name in ("torchvision", "torchaudio")
+                                  if name in before and name not in requested_torch]
+                    _install_protected_cuda_wheels(
+                        _windows_safe_torch_requirements([*torch_missing, *companions]),
+                        index_url=index_url, constraints=constraints, temporary=temporary,
                     )
                 else:
                     subprocess.run(

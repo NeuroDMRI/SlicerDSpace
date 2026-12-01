@@ -17,7 +17,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -298,9 +297,7 @@ class GibbsAndDDParcelCacheInvalidationTests(unittest.TestCase):
 class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
     """Finding 2 (P1): Real SlicerPyTorch/light-the-torch backend contract + standalone Python CUDA guard."""
 
-    _LTT_CUDA_TOKEN_RE = re.compile(r"^cu(?:da)?\d+(?:\.\d+)?$", re.IGNORECASE)
-
-    def test_pytorch_utils_uses_plural_backends_never_bare_cu_and_uninstalls_cpu_torch(self) -> None:
+    def test_pytorch_utils_uses_plural_backends_and_stages_replacement_without_uninstall(self) -> None:
         from shared import python_setup
 
         state = {"torch_ver": "2.15.0+cpu"}
@@ -322,8 +319,7 @@ class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
                 return [_FakeCB("cpu"), _FakeCB("cu118"), _FakeCB("cu124"), _FakeCB("cu126"), _FakeCB("cu128")]
 
             def uninstallTorch(self, askConfirmation=False, forceComputationBackend=None):
-                events.append(("uninstall",))
-                state["torch_ver"] = None
+                raise AssertionError("Installing CUDA PyTorch should not uninstall the CPU wheel first")
 
             def installTorch(
                 self,
@@ -332,20 +328,7 @@ class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
                 torchVersionRequirement=None,
                 torchvisionVersionRequirement=None,
             ):
-                # Enforce Slicer/light-the-torch _cb.py ComputationBackend.from_str() contract!
-                self.assert_valid_ltt_backend(forceComputationBackend)
-                events.append(("install", askConfirmation, forceComputationBackend, torchVersionRequirement))
-                state["torch_ver"] = "2.6.0+cu128"
-                return SimpleNamespace(__version__=state["torch_ver"])
-
-            @staticmethod
-            def assert_valid_ltt_backend(spec: str | None) -> None:
-                if not spec:
-                    raise AssertionError("Expected explicit versioned CUDA backend")
-                for token in str(spec).split(","):
-                    tok = token.strip()
-                    if not WindowsCudaTorchAutoInstallTests._LTT_CUDA_TOKEN_RE.match(tok):
-                        raise ValueError(f"Unable to parse {tok} into a computation backend")
+                raise AssertionError("Stock installTorch cannot replace an existing PyTorch wheel")
 
         def _fake_meta_version(name: str) -> str:
             if name == "torch":
@@ -355,6 +338,13 @@ class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
             return "0.21.0"
 
         helper = SimpleNamespace(PyTorchUtilsLogic=lambda: _UpstreamPyTorchUtilsLogic())
+
+        def install_staged(requirements, *, index_url, constraints, temporary):
+            events.append(("staged", index_url))
+            self.assertEqual(state["torch_ver"], "2.15.0+cpu")
+            self.assertTrue(requirements[0].startswith("torch>=2.3.1"))
+            state["torch_ver"] = "2.6.0+cu128"
+
         with (
             patch.dict("sys.modules", {"PyTorchUtils": helper}),
             patch.object(python_setup, "_query_nvidia_smi_driver_and_gpus", return_value=((560, 94), False)),
@@ -366,7 +356,13 @@ class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
                 side_effect=lambda: ({"torch": state["torch_ver"]} if state["torch_ver"] else {}),
             ),
             patch.object(python_setup, "bundled_shortfalls", return_value=[]),
+            patch.object(python_setup, "_install_protected_cuda_wheels", side_effect=install_staged),
         ):
+            self.assertEqual(
+                python_setup._resolve_pytorch_utils_cuda_backend(_UpstreamPyTorchUtilsLogic(), "2.3.1"),
+                "cu118,cu124,cu126,cu128",
+            )
+            events.clear()
             rec = python_setup.install_requirements(
                 (),
                 loaded=("torch",),
@@ -376,10 +372,9 @@ class WindowsCudaTorchAutoInstallTests(unittest.TestCase):
             )
 
         self.assertEqual(rec["status"], "completed")
-        self.assertEqual(rec["backend"], "PyTorch_extension")
+        self.assertEqual(rec["backend"], "python_subprocess_cuda_wheel")
         self.assertEqual(events[0], ("detect", ">=2.3.1"))
-        self.assertEqual(events[1], ("uninstall",))
-        self.assertEqual(events[2], ("install", False, "cu118,cu124,cu126,cu128", ">=2.3.1"))
+        self.assertEqual(events[1], ("staged", "https://download.pytorch.org/whl/cu128"))
 
     def test_pytorch_utils_fails_cleanly_without_passing_bare_cu_when_no_cuda_driver(self) -> None:
         from shared import python_setup
@@ -576,6 +571,39 @@ class UkfProbeRetryAndDdsurferVramCapTests(unittest.TestCase):
             summary = cohort_schedule.schedule_summary(sched)
             self.assertEqual(summary["peak_declared_reservations"]["gpu"], 1)
             self.assertEqual(probe_results, [])
+
+    def test_ukf_auto_does_not_switch_to_cuda_after_cpu_admission(self) -> None:
+        from shared import cohort_schedule
+        from tractography import ukf
+
+        schema = ET.fromstring(
+            "<executable><parameters>"
+            "<boolean><name>useGPU</name></boolean>"
+            "<integer><name>gpuDevice</name></integer>"
+            "<integer><name>gpuPrecision</name></integer>"
+            "</parameters></executable>"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / 'ukf-gpu'
+            schedule = cohort_schedule.create_schedule(root / 'sched', cpu_budget=2, memory_gb=2,
+                                                      stage_cpus=1, stage_memory_gb=1, gpu_slots=1)
+            with (
+                patch.dict(os.environ, {cohort_schedule.ENV: str(schedule)}),
+                patch.object(ukf, 'resolve_executable', return_value=binary),
+                patch.object(ukf, '_ukf_binary_has_compiled_cuda', return_value=True),
+                patch.object(ukf, '_cuda_runtime_available_for_ukf', side_effect=[False, True]),
+                patch.object(ukf, 'inspect_schema', return_value=(schema, '<executable/>', 0)),
+                patch('shared.pipeline.build_cli_environment', return_value={}),
+                patch.object(ukf, 'signature', return_value={'v': 1}),
+                patch.object(ukf, 'current', return_value=False),
+                patch.object(ukf, 'build_command') as build,
+                patch.object(ukf, '_validated_inputs', side_effect=RuntimeError('stop-before-tracking')),
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'stop-before-tracking'):
+                    ukf.run_ukf(SimpleNamespace(subject_id='subject'), root / 'output')
+            self.assertFalse(build.call_args.kwargs['use_gpu'])
+            self.assertEqual(cohort_schedule.schedule_summary(schedule)['peak_declared_reservations']['gpu'], 0)
 
     def test_ddsurfer_clamps_max_gpu_gib_to_global_vram_cap(self) -> None:
         from anatomy.surface.pipeline import SurfaceConfig, _raw_command

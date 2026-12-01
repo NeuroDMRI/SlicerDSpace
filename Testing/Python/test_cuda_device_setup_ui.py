@@ -343,7 +343,10 @@ class CudaSetupSummaryAndCommandTests(unittest.TestCase):
     def test_build_cuda_setup_command_strips_bundled_python_and_forwards_proxy(self) -> None:
         from shared.ui_cuda_setup import build_cuda_pytorch_setup_command
 
-        owner = SimpleNamespace(_setup_python_command=lambda _ov=None: ("Slicer.exe", ["--launch", "PythonSlicer"]))
+        owner = SimpleNamespace(
+            _slicer_launcher_program=lambda: "Slicer.exe",
+            _setup_python_command=lambda _ov=None: ("External Python.exe", []),
+        )
         with tempfile.TemporaryDirectory() as tmp:
             # Windows drive paths need the Windows separator; with the POSIX ':' the "C:" drives split apart.
             fake_pp = ";".join(
@@ -432,24 +435,59 @@ class CudaSetupSummaryAndCommandTests(unittest.TestCase):
 
 
 class DirectCudaWheelBackendTests(unittest.TestCase):
+    def test_reports_the_first_torch_distribution_when_a_cpu_bundle_is_also_present(self) -> None:
+        from shared import python_setup
+
+        distributions = [
+            SimpleNamespace(metadata={"Name": "torch"}, version="2.11.0+cu128"),
+            SimpleNamespace(metadata={"Name": "torch"}, version="2.15.0+cpu"),
+        ]
+        with mock.patch.object(python_setup.importlib.metadata, "distributions", return_value=distributions):
+            self.assertEqual(python_setup.installed_versions(), {"torch": "2.11.0+cu128"})
+
+    def test_untagged_torch_capability_probe_does_not_import_torch(self) -> None:
+        from shared import python_setup
+
+        with tempfile.TemporaryDirectory() as temporary:
+            torch_dir = Path(temporary) / "torch"
+            torch_dir.mkdir()
+            spec = SimpleNamespace(submodule_search_locations=[str(torch_dir)])
+            with (
+                mock.patch.dict(sys.modules, {"torch": None}),
+                mock.patch.object(python_setup.importlib.metadata, "version", return_value="2.15.0"),
+                mock.patch.object(python_setup.importlib.util, "find_spec", return_value=spec),
+            ):
+                self.assertFalse(python_setup._torch_cuda_build_satisfied())
+                (torch_dir / "lib").mkdir()
+                (torch_dir / "lib" / "torch_cuda.dll").touch()
+                self.assertTrue(python_setup._torch_cuda_build_satisfied())
+                self.assertIsNone(sys.modules["torch"])
+
     def test_direct_cuda_wheel_in_slicer_protects_packages_and_sets_windows_max_path_guards(self) -> None:
         from shared import python_setup
 
-        state = {"torch": "2.15.0+cpu", "torchvision": "0.21.0+cpu", "numpy": "1.26.4"}
+        state = {
+            "torch": "2.15.0+cpu",
+            "torchvision": "0.21.0+cpu",
+            "torchaudio": "2.15.0+cpu",
+            "numpy": "1.26.4",
+        }
         pip_calls: list[list[str]] = []
         constraints_text: list[str] = []
 
         def _fake_run(cmd, **kwargs):
             cmd_list = list(cmd)
             pip_calls.append(cmd_list)
-            if "uninstall" in cmd_list:
-                state.pop("torch", None)
-                state.pop("torchvision", None)
+            if "download" in cmd_list:
+                destination = Path(cmd_list[cmd_list.index("--dest") + 1])
+                for name, version in (("torch", "2.9.1"), ("torchvision", "0.24.1"), ("torchaudio", "2.9.1")):
+                    (destination / f"{name}-{version}+cu128-cp312-cp312-win_amd64.whl").touch()
             elif "install" in cmd_list:
                 c_idx = cmd_list.index("--constraint")
                 constraints_text.append(Path(cmd_list[c_idx + 1]).read_text(encoding="utf-8"))
                 state["torch"] = "2.9.1+cu128"
                 state["torchvision"] = "0.24.1+cu128"
+                state["torchaudio"] = "2.9.1+cu128"
             return subprocess.CompletedProcess(cmd_list, 0)
 
         def _fake_meta_ver(name: str) -> str:
@@ -483,19 +521,48 @@ class DirectCudaWheelBackendTests(unittest.TestCase):
         self.assertTrue(rec["restart_required"])
         self.assertIn("torch", rec["restart_packages"])
         self.assertEqual(len(pip_calls), 2)
-        self.assertEqual(pip_calls[0][1:4], ["-m", "pip", "uninstall"])
+        download_cmd = pip_calls[0]
+        self.assertEqual(download_cmd[1:4], ["-m", "pip", "download"])
+        self.assertIn("https://download.pytorch.org/whl/cu128", download_cmd)
+        self.assertIn("torch>=2.3.1,!=2.13.*", download_cmd)
+        self.assertIn("torchvision!=0.28.*", download_cmd)
+        self.assertIn("torchaudio", download_cmd)
         install_cmd = pip_calls[1]
+        self.assertIn("--no-index", install_cmd)
+        self.assertEqual(
+            [Path(arg).name for arg in install_cmd[install_cmd.index("--") + 1:]],
+            [
+                "torch-2.9.1+cu128-cp312-cp312-win_amd64.whl",
+                "torchvision-0.24.1+cu128-cp312-cp312-win_amd64.whl",
+                "torchaudio-2.9.1+cu128-cp312-cp312-win_amd64.whl",
+            ],
+        )
         self.assertIn("--no-cache-dir", install_cmd)
         self.assertIn("--upgrade-strategy", install_cmd)
         self.assertIn("only-if-needed", install_cmd)
         self.assertNotIn("--force-reinstall", install_cmd)
         self.assertNotIn("--extra-index-url", install_cmd)
-        self.assertIn("https://download.pytorch.org/whl/cu128", install_cmd)
-        self.assertIn("torch>=2.3.1,!=2.13.*", install_cmd)
-        self.assertIn("torchvision!=0.28.*", install_cmd)
         # Slicer's numpy is pinned in constraints, while torch/torchvision are NOT pinned
         self.assertIn("numpy==1.26.4", constraints_text[0])
         self.assertNotIn("torch==", constraints_text[0])
+
+    def test_failed_wheel_download_never_replaces_installed_packages(self) -> None:
+        from shared import python_setup
+
+        installed = {"torch": "2.15.0+cpu", "torchaudio": "2.15.0+cpu"}
+        with (
+            mock.patch.object(python_setup, "installed_versions", return_value=installed),
+            mock.patch.object(python_setup, "_torch_cuda_build_satisfied", return_value=False),
+            mock.patch.object(python_setup, "requirement_satisfied", return_value=True),
+            mock.patch.object(
+                python_setup.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "pip download")
+            ) as pip,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            python_setup.install_requirements(
+                ("torch",), direct_cuda_wheel=True, cuda_index_url="https://download.pytorch.org/whl/cu128"
+            )
+        self.assertEqual([call.args[0][3] for call in pip.call_args_list], ["download"])
 
 
 class LinuxBundledPythonCudaPrecedenceTests(unittest.TestCase):

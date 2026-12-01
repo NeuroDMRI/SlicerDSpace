@@ -205,7 +205,7 @@ class HelpTruthTest(unittest.TestCase):
         self.assertEqual((layout.workspace_root, layout.cache, layout.preproc),
                          (out / "sub-01", out / "sub-01" / "cache", out / "sub-01" / "preprocessed"))
         source = (REPO_ROOT / "scripts" / "run_batch_pipeline.py").read_text(encoding="utf-8")
-        self.assertIn('/ "00_batch_metadata" / f"batch_{time.strftime(\'%Y%m%d_%H%M%S\')}.json"', source)
+        self.assertIn('/ "00_batch_metadata" / f"batch_{time.strftime(\'%Y%m%d_%H%M%S\')}_{batch_id}.json"', source)
         self.assertIn('args.batch_root.expanduser().resolve() / "batch_outputs"', source)
         self.assertIn('manifest_path.expanduser().resolve().parent / "logs"', source)
         self.assertIn('f"{safe_id}.stdout.log"', source)

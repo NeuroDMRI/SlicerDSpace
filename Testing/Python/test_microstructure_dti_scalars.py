@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import nibabel as nib
 import numpy as np
@@ -19,6 +21,47 @@ if str(REPO_ROOT) not in sys.path:
 
 
 class MicrostructureDTIScalarsTest(unittest.TestCase):
+    def test_free_water_progress_and_qc_record_actual_fit_devices(self) -> None:
+        from microstructure import freewater_dispatch, freewater_wls, pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dwi_path = root / "dwi.nii.gz"
+            mask_path = root / "mask.nii.gz"
+            bval_path = root / "dwi.bval"
+            bvec_path = root / "dwi.bvec"
+            dwi = nib.Nifti1Image(np.full((1, 1, 2, 7), 100.0, dtype=np.float32), np.eye(4))
+            nib.save(dwi, dwi_path)
+            nib.save(nib.Nifti1Image(np.ones((1, 1, 2), dtype=np.uint8), np.eye(4)), mask_path)
+            np.savetxt(bval_path, [0, 1000, 1000, 1000, 2000, 2000, 2000])
+            np.savetxt(bvec_path, np.vstack((np.zeros((1, 3)), np.eye(3), np.eye(3))))
+            config = pipeline.MicrostructureConfig(
+                subject_id="s",
+                raw_input_bundle=SimpleNamespace(dwi_path=dwi_path, mask_path=mask_path,
+                                                 bval_path=bval_path, bvec_path=bvec_path),
+                native_bundle=None,
+                output_dir=root / "out",
+                free_water_chunk_size=1,
+                free_water_device="auto",
+            )
+            paths = pipeline._output_paths(config.subject_id, config.output_dir)
+            fit = SimpleNamespace(f=np.array([0.2]), fa=np.array([0.4]), md=np.array([0.0008]),
+                                  evals=np.full((1, 3), 0.0008))
+            for used, expected in ((("cpu", "cpu"), "cpu"), (("cuda", "cpu"), "mixed")):
+                with (
+                    self.subTest(used=used),
+                    patch.object(freewater_dispatch, "configure_freewater_dispatch", return_value={"enabled": True}),
+                    patch.object(freewater_wls, "_resolve_fw_device", return_value="cuda"),
+                    patch.object(freewater_wls, "wls_batch_fit", side_effect=[(fit, device) for device in used]) as batch_fit,
+                ):
+                    pipeline._compute_free_water_maps_impl(config=config, paths=paths, dwi_img=dwi)
+                    self.assertEqual(batch_fit.call_count, 2)
+                    for key in ("free_water_qc", "free_water_progress"):
+                        payload = json.loads(paths[key].read_text(encoding="utf-8"))
+                        self.assertEqual(payload["status"], "completed")
+                        self.assertEqual(payload["fit_implementation"]["requested_device"], "auto")
+                        self.assertEqual(payload["fit_implementation"]["device"], expected)
+
     def test_free_water_qc_validates_saved_maps(self) -> None:
         from microstructure.pipeline import _output_paths, _write_free_water_qc
 

@@ -86,6 +86,44 @@ class AnatomyLayoutCompatibilityTests(unittest.TestCase):
             new_map.write_bytes(b'new')
             self.assertEqual(_resolve_roi_label_map(config), new_map)
 
+    def test_old_managed_ddparcel_atlas_cannot_feed_downstream_analysis(self):
+        from types import SimpleNamespace
+
+        from anatomy.parcellation.pipeline import DDPARCEL_CONTRACT_VERSION
+        from microstructure.pipeline import _resolve_roi_label_map
+        from shared.orchestrator import _resolve_parcellation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = subject_layout(Path(tmp))
+            stage = layout.stage_cache("01_anatomical_priors/brain_parcellation")
+            stage.mkdir(parents=True)
+            atlas = stage / "s-DDSurfer-wmparc.nii.gz"
+            atlas.write_bytes(b"obsolete automatic atlas")
+            receipt = stage / "ddparcel_preparation.json"
+            receipt.write_text(json.dumps({"contract_version": DDPARCEL_CONTRACT_VERSION - 1}), encoding="utf-8")
+            published = layout.ddparcel / "s_parcellation.nii.gz"
+            published.parent.mkdir(parents=True)
+            published.write_bytes(atlas.read_bytes())
+            config = SimpleNamespace(roi_label_map=None, subject_id="s",
+                                     native_bundle=SimpleNamespace(subject_root=layout.subject_root))
+
+            self.assertIsNone(_resolve_parcellation(layout.subject_root, "s"))
+            self.assertIsNone(_resolve_roi_label_map(config))
+            config.roi_label_map = published
+            self.assertEqual(_resolve_roi_label_map(config), published.resolve())
+            config.roi_label_map = None
+
+            receipt.unlink()
+            (stage / "ddparcel_qc.json").write_text('{"status":"running"}', encoding="utf-8")
+            self.assertIsNone(_resolve_parcellation(layout.subject_root, "s"))
+            self.assertIsNone(_resolve_roi_label_map(config))
+
+            atlas.write_bytes(b"new automatic atlas")
+            receipt.write_text(json.dumps({"contract_version": DDPARCEL_CONTRACT_VERSION}), encoding="utf-8")
+            (stage / "ddparcel_qc.json").write_text('{"status":"completed"}', encoding="utf-8")
+            self.assertEqual(_resolve_parcellation(layout.subject_root, "s"), atlas)
+            self.assertEqual(_resolve_roi_label_map(config), atlas)
+
     def test_reports_support_both_names_without_rewriting_old_records(self):
         from shared.output_tree_report import _describe_dir, _postprocess_summary
         with tempfile.TemporaryDirectory() as tmp:

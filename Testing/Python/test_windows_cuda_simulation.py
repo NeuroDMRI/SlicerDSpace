@@ -1044,6 +1044,29 @@ class FP64MicrostructureAndDTISimulationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "out of memory"):
                 freewater_wls.wls_batch_fit(model, signals, device="cuda")
 
+        # Run the CUDA math with CPU tensors and inject OOM after one successful batch.
+        mixed_signals = np.tile(signals[0], (130, 1))
+        cpu_device = torch.device("cpu")
+        run_chunked = hardware_adapt.run_cuda_chunked_with_oom_fallback
+
+        def fall_back_after_first_batch(n_items, initial_chunk, cuda_step, **kwargs):
+            def step(start, stop):
+                if start > 0:
+                    raise RuntimeError("CUDA out of memory")
+                cuda_step(start, stop)
+
+            return run_chunked(n_items, initial_chunk, step, **kwargs)
+
+        with (
+            simulated_gpu_environment(PROFILE_A_RTX4060_8G),
+            patch.object(torch, "device", return_value=cpu_device),
+            patch.object(hardware_adapt, "adaptive_cuda_scaled_batch", return_value=128),
+            patch.object(hardware_adapt, "run_cuda_chunked_with_oom_fallback", side_effect=fall_back_after_first_batch),
+        ):
+            mixed_fit, mixed_device = freewater_wls.wls_batch_fit(model, mixed_signals, device="auto")
+        self.assertEqual(mixed_device, "mixed")
+        np.testing.assert_allclose(mixed_fit.f[-2:], cpu_fit.f[-2:], rtol=1e-10, atol=1e-10)
+
     @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
     def test_noddi_tdr_cap_and_auto_vs_cuda_oom(self) -> None:
         import torch

@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -176,6 +177,29 @@ def _default_weights_dir(explicit: Optional[Path] = None) -> Path:
 # Bumped to 2 after restoring exact FP32 probability accumulation in both RAM and
 # memmap modes (0c5b6b6) so pre-fix FP16-accumulated DDParcel outputs invalidate.
 DDPARCEL_CONTRACT_VERSION = 2
+
+
+def resolve_automatic_ddparcel_atlas(stage_dir: Path, candidates: Iterable[Path]) -> Optional[Path]:
+    """Resolve a managed result or a receipt-free legacy atlas for downstream analysis."""
+    receipt_name = "ddparcel_preparation.json"
+    stage_receipt = stage_dir / receipt_name
+    stage_managed = stage_receipt.exists() or stage_receipt.is_symlink()
+    stage_qc = _read_manifest(stage_dir / "ddparcel_qc.json")
+    if isinstance(stage_qc, dict) and stage_qc.get("status") in ("running", "failed"):
+        return None
+    if stage_managed:
+        # A published copy may still exist when a managed result is invalidated or rebuilt.
+        candidates = (path for path in candidates if path.parent == stage_dir)
+    for path in candidates:
+        if not path.is_file():
+            continue
+        receipt = path.parent / receipt_name
+        if receipt.exists() or receipt.is_symlink():
+            record = _read_manifest(receipt)
+            if not isinstance(record, dict) or record.get("contract_version") != DDPARCEL_CONTRACT_VERSION:
+                continue
+        return path
+    return None
 
 
 def _normalized_parcellation_inputs(mapping) -> list[tuple[str, str]]:

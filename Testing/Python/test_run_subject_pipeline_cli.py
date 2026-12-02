@@ -579,10 +579,12 @@ class RunSubjectPipelineCliTest(unittest.TestCase):
                     str(subject_root),
                     "--targets",
                     "validation,tractography",
-                    # Pin CSD/ACT: it blocks on missing DDSeg ("upstream") on every machine; UKF depends on the
-                    # installed UKF CLI. The saved-config default is UKF since 6d85fb0b.
+                    # Exclude DDSeg explicitly so prerequisite expansion cannot supply it for CSD/ACT.
                     "--tractography-backend",
                     "csd_act",
+                    "--skip-targets",
+                    "segmentation",
+                    "--no-user-config",
                     "--plan",
                     "--skip-environment-check",
                 ],

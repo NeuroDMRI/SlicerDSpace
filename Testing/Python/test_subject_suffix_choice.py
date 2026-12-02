@@ -40,10 +40,12 @@ def mtimes(root: Path) -> dict:
 
 
 def dicom_folder(base: Path, count: int = 3) -> Path:
+    from test_dicom_selection import instance
+
     root = base / "dicom"
     root.mkdir(parents=True)
     for index in range(count):
-        (root / f"im{index}.dcm").write_bytes(b"\0" * 128 + b"DICM" + bytes([index + 1]) * 16)
+        instance(root / f"im{index}.dcm", "1.2.3", "DWI", study="1.2.4")
     return root
 
 

@@ -289,7 +289,7 @@ class D4DicomCrossVolumeSpaceTest(unittest.TestCase):
                     return real_link(a, b)
                 raise OSError(errno.EXDEV, "cross-device link")
 
-            cfg = InputImportConfig(source=src, subject_root=root / "subj", subject_id="sub1", dry_run=True)
+            cfg = InputImportConfig(source=src, subject_root=root / "subj", subject_id="sub1", source_kind="dicom")
             # Free space is 3000 bytes: smaller than full series (10000), larger than the one unlinked file (2000).
             usage = shutil._ntuple_diskusage(100000, 97000, 3000)
             with mock.patch("os.link", side_effect=partial_link), \
@@ -308,7 +308,7 @@ class D4DicomCrossVolumeSpaceTest(unittest.TestCase):
             src.mkdir()
             f1 = src / "s1.dcm"
             f1.write_bytes(b"a" * 4096)
-            cfg = InputImportConfig(source=src, subject_root=root / "subj", subject_id="sub1", dry_run=True)
+            cfg = InputImportConfig(source=src, subject_root=root / "subj", subject_id="sub1", source_kind="dicom")
             usage = shutil._ntuple_diskusage(10000, 9000, 1000)
             with mock.patch("os.link", side_effect=OSError(errno.EXDEV, "cross-device")), \
                     mock.patch("shutil.disk_usage", return_value=usage), \

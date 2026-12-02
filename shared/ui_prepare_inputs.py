@@ -657,7 +657,8 @@ def import_dicom_series(config, series):
         signatures = import_source_signatures(config, dicom_series=series)
     with windows_ascii_temp_dir(prefix="slicerdspace-series-") as staged:
         to_copy = []
-        for index, original in enumerate(series["paths"]):
+        paths_to_stage = () if config.dry_run else series["paths"]
+        for index, original in enumerate(paths_to_stage):
             target = staged / f"{index:08d}.dcm"
             try:
                 os.link(original, target)
@@ -681,6 +682,7 @@ def import_dicom_series(config, series):
         provenance = {
             "source": str(config.source),
             "series_instance_uid": series["uid"],
+            "study_instance_uid": series.get("study_uid"),
             "instances": [str(path.relative_to(config.source)) for path in series["paths"]],
         }
         return prepare_inputs(replace(config, source=staged, source_signatures=signatures, dicom_series=provenance))

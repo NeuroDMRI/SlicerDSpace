@@ -53,10 +53,11 @@ def _matching_sidecars(nifti_path: Path) -> dict[str, Path]:
         mask_candidates.extend([f"{prefix}_mask.nii.gz", f"{prefix}_brain_mask.nii.gz"])
     mask_candidates.append("nodif_brain_mask.nii.gz")
     for mask_name in mask_candidates:
-        candidate = folder / mask_name
-        if candidate.is_file() and candidate.resolve() != nifti_path.resolve():
-            extra["mask_path"] = candidate
-            break
+        for name in (mask_name, mask_name.removesuffix(".gz")):
+            candidate = folder / name
+            if candidate.is_file() and candidate.resolve() != nifti_path.resolve():
+                extra["mask_path"] = candidate
+                return extra
     return extra
 
 
@@ -172,7 +173,14 @@ def _receipt_matches(found: tuple[str, Path, Path, dict[str, Path]], dest_root: 
         saved = json.loads(receipt_path.read_text(encoding="utf-8"))
         current = _source_signature(source_file, extra)
         legacy = _legacy_receipt_without_raw(saved.get("signature"), current)
+        from shared.input_import import _cached_mask_matches, _readable_mask_header
+
         if saved.get("kind") == kind and (saved.get("signature") == current or legacy):
+            if "mask_path" in extra:
+                mask_ok = (_cached_mask_matches(input_dir, extra["mask_path"]) if upgrade
+                           else _readable_mask_header(input_dir / "nodif_brain_mask.nii.gz"))
+                if not mask_ok:
+                    return False
             if kind == "nrrd":
                 # Gradient frame (batch 2): bvecs imported before the fix from an oblique NRRD are imported again.
                 from shared.input_import import _canonical_targets, _nrrd_import_gradients_current

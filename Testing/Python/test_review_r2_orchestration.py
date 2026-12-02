@@ -27,6 +27,9 @@ from nibabel.streamlines import ArraySequence, TckFile, Tractogram
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# 2a cross-process lock test: child start-up imports slicer/vtk through `import shared` (slow CI runners).
+HOLDER_READY_SECONDS = 60.0
+CONTENDER_TIMEOUT_SECONDS = 60
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -263,7 +266,7 @@ class WorkspaceLockAliasingAndFailureTests(unittest.TestCase):
                 "with subject_workspace_lock(layout, subject_id='sub01', run_name='runW'):\n"
                 "    ready.write_text('held', encoding='utf-8')\n"
                 # The stop file ends the hold. The deadline only frees an orphaned holder: it must outlast
-                # 4 sequential contender launches (20 s timeout each). With 25 s the slow 5.10.0 CI runner
+                # 4 sequential contender launches (60 s timeout each). With 25 s the slow 5.10.0 CI runner
                 # passed it before the last contenders ran (UNEXPECTED_SUCCESS, run 46100158222).
                 "    deadline = time.monotonic() + 300.0\n"
                 "    while not stop.exists() and time.monotonic() < deadline:\n"
@@ -277,10 +280,18 @@ class WorkspaceLockAliasingAndFailureTests(unittest.TestCase):
                 env=env,
             )
             try:
-                deadline = time.monotonic() + 10.0
-                while not ready_file.exists() and time.monotonic() < deadline:
+                # `import shared` loads shared.pipeline -> slicer -> vtk: 2.7-4.0 s locally with a cold pyc cache, far
+                # more on the slow macOS 5.10.0 runner, where a 10 s wait failed 5 times (holder alive, no traceback).
+                # Wait up to HOLDER_READY_SECONDS, but stop at once if the holder exits.
+                started = time.monotonic()
+                deadline = started + HOLDER_READY_SECONDS
+                while not ready_file.exists() and holder.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.05)
-                self.assertTrue(ready_file.exists(), "Holder process failed to acquire canonical workspace lock")
+                self.assertTrue(
+                    ready_file.exists(),
+                    "Holder process failed to acquire canonical workspace lock "
+                    f"(waited {time.monotonic() - started:.1f} s, holder exit code {holder.poll()})",
+                )
 
                 contender_code = (
                     "import sys\n"
@@ -314,7 +325,7 @@ class WorkspaceLockAliasingAndFailureTests(unittest.TestCase):
                             capture_output=True,
                             text=True,
                             env=env,
-                            timeout=20,
+                            timeout=CONTENDER_TIMEOUT_SECONDS,
                         )
                         self.assertEqual(proc.returncode, 42, proc.stdout + proc.stderr)
                         self.assertIn(f"PID={holder.pid}", proc.stdout)

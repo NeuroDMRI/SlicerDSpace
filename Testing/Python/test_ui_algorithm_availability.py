@@ -47,6 +47,23 @@ def write_subject(root: Path, bvals: str, *, with_dwi: bool = True) -> Path:
     return root
 
 
+def rewrite_subject(root: Path, bvals: str) -> Path:
+    """Replace a subject's data in place the way a later save does: every rewritten file's mtime moves on.
+
+    ``algorithm_availability`` caches on ``(path, size, mtime_ns)``. The bvals strings of a same-count rewrite have
+    the same size, and two writes inside one filesystem clock tick (coarse on Windows CI) keep the old mtime, so
+    the cache would rightly reuse the old answer; a real data change comes later than that.
+    """
+    folder = root / "input"
+    before = {path.name: path.stat().st_mtime_ns for path in folder.iterdir()} if folder.is_dir() else {}
+    write_subject(root, bvals)
+    for path in folder.iterdir():
+        old = before.get(path.name)
+        if old is not None and path.stat().st_mtime_ns <= old:
+            os.utime(path, ns=(old + 1_000_000_000, old + 1_000_000_000))
+    return root
+
+
 def write_gradients(dwi: Path, bval: Path, bvec: Path, bvals: str) -> None:
     """A DWI with its gradient files at explicit paths (the preprocessing ``*_dwi_final.*`` files)."""
     dwi.parent.mkdir(parents=True, exist_ok=True)
@@ -802,11 +819,33 @@ class SummaryTest(TempCase):
         owner = self.owner(write_subject(self.root / "s1", SINGLE_SHELL), "noddi")
         summary = self.refresh(owner)
         self.assertEqual(summary.enabled_calls, [False])
-        write_subject(self.root / "s1", THREE_GROUPS)  # the user chose other data
+        rewrite_subject(self.root / "s1", THREE_GROUPS)  # the user chose other data
         summary = self.refresh(owner)
         self.assertEqual(summary.text, "NODDI")
         self.assertEqual(summary.enabled_calls, [False, True])
         self.assertEqual(owner._parameterNode.orchestrationMicrostructureStages, "noddi")  # never rewritten
+
+    def test_b3_a_same_size_rewrite_inside_one_clock_tick_still_unmutes(self):
+        # Simulated coarse filesystem clock: every write keeps the mtime the file had before (as two writes inside
+        # one Windows clock tick do). rewrite_subject still moves the mtime on, so the refresh sees the new data.
+        owner = self.owner(write_subject(self.root / "s1", SINGLE_SHELL), "noddi")
+        self.assertEqual(self.refresh(owner).enabled_calls, [False])
+        folder = self.root / "s1" / "input"
+        frozen = {path.name: path.stat().st_mtime_ns for path in folder.iterdir()}
+        real_write = write_subject
+
+        def write_in_the_same_tick(root, bvals, **kwargs):
+            real_write(root, bvals, **kwargs)
+            for path in folder.iterdir():
+                os.utime(path, ns=(frozen[path.name], frozen[path.name]))
+            return root
+
+        with mock.patch(f"{__name__}.write_subject", write_in_the_same_tick):
+            rewrite_subject(self.root / "s1", THREE_GROUPS)
+        self.assertEqual((folder / "bvals").read_text().split(), THREE_GROUPS.split())
+        summary = self.refresh(owner)
+        self.assertEqual(summary.text, "NODDI")
+        self.assertEqual(summary.enabled_calls, [False, True])
 
     def test_b3_the_stored_selection_is_not_rewritten_by_a_refresh(self):
         owner = self.owner(write_subject(self.root / "s1", SINGLE_SHELL), "dti,noddi")

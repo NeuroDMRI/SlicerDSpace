@@ -138,7 +138,8 @@ class DicomSelectionTests(unittest.TestCase):
         from scripts.run_batch_pipeline import discover_subjects
 
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            # discover_subjects returns resolved paths (macOS /private/var, Windows long names, not RUNNER~1).
+            root = Path(tmp).resolve()
             source = root / "mixed"
             source.mkdir()
             file = source / "scan.dcm"

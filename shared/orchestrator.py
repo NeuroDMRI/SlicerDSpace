@@ -16,7 +16,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -5000,9 +5000,17 @@ def _archive_existing_run_records(layout, run_name: str) -> dict[str, Path]:
     if not existing:
         return {}
 
-    revision = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    history_dir = layout.run_metadata / "history" / run_name / revision
-    history_dir.mkdir(parents=True, exist_ok=False)
+    # The folder name is the archive time (run_history parses it). Two archives inside one clock tick (Windows
+    # clocks are coarse) get the same name: move on by 1 us until the folder is new, so the format stays parseable.
+    stamp = datetime.now(timezone.utc)
+    while True:
+        revision = stamp.strftime("%Y%m%dT%H%M%S%fZ")
+        history_dir = layout.run_metadata / "history" / run_name / revision
+        try:
+            history_dir.mkdir(parents=True, exist_ok=False)
+            break
+        except FileExistsError:
+            stamp += timedelta(microseconds=1)
     archived: dict[str, Path] = {}
     for key, source in existing.items():
         destination = history_dir / source.name

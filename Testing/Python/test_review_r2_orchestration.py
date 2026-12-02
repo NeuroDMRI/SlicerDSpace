@@ -470,6 +470,39 @@ class WorkspaceLockAliasingAndFailureTests(unittest.TestCase):
 class RunHistoryArchiveIntegrityTests(unittest.TestCase):
     """[Item 6] Archived runs preserve historical QC snapshots and never silently load newer overwritten products."""
 
+    def test_6_two_archives_inside_one_clock_tick_get_separate_parseable_folders(self) -> None:
+        """Windows 5.12.4 CI: three rejected configs in a row archived the run plan in the same clock tick, and the
+        second history folder mkdir raised FileExistsError over the real ValueError."""
+        from shared import orchestrator
+        from shared.io_layout import subject_layout
+        from shared.run_history import _stamp_folder_time
+
+        frozen = orchestrator.datetime(2026, 12, 2, 9, 22, 59, 469767, tzinfo=orchestrator.timezone.utc)
+
+        class FrozenClock(orchestrator.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return frozen
+
+        with tempfile.TemporaryDirectory() as td:
+            layout = subject_layout(Path(td).resolve() / "sub01")
+            layout.run_metadata.mkdir(parents=True)
+            plan = layout.run_metadata / "csd_act_run_plan.json"
+            folders = []
+            with mock.patch.object(orchestrator, "datetime", FrozenClock):
+                for attempt in range(3):
+                    plan.write_text(json.dumps({"attempt": attempt}), encoding="utf-8")
+                    archived = orchestrator._archive_existing_run_records(layout, "csd_act")
+                    folders.append(archived["run_plan"].parent)
+            self.assertEqual(len(set(folders)), 3)
+            self.assertEqual(
+                [json.loads((folder / plan.name).read_text(encoding="utf-8")) for folder in folders],
+                [{"attempt": 0}, {"attempt": 1}, {"attempt": 2}],
+            )
+            stamps = [_stamp_folder_time(folder.name) for folder in folders]
+            self.assertNotIn(None, stamps)
+            self.assertEqual(stamps, sorted(stamps))
+
     def test_6_rerun_same_name_snapshots_qc_and_marks_overwritten_outputs_superseded(self) -> None:
         from shared.auto_results import automatic_result_candidates
         from shared.io_layout import subject_layout

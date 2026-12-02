@@ -29,7 +29,8 @@ class WindowsUnicodeLaunchTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="dspace-unicode-launch-")
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name) / "受试者 数据"
+        # The product resolves paths: Windows long names (runneradmin), not the 8.3 TEMP form (RUNNER~1).
+        self.root = Path(temp.name).resolve() / "受试者 数据"
         self.root.mkdir()
         utf8 = patch.dict(os.environ, {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
         utf8.start()

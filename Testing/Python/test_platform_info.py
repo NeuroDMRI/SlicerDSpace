@@ -145,11 +145,16 @@ class RosettaMemoryTests(unittest.TestCase):
     def test_scheduler_and_wma_cache_use_the_corrected_value(self):
         from shared.compute_schedule import available_resources
         from tractography.wma_registration import default_cache_bytes
-        with patch.object(platform_info, "available_host_ram_bytes", return_value=12 * GIB):
+        # The non-Windows scheduler reads platform_info; on win32 it reads the commit headroom instead
+        # (test_cohort_planning.test_windows_auto_budget_respects_commit_headroom), so pin the platform here.
+        with patch("shared.compute_schedule.sys.platform", "linux"), \
+                patch.object(platform_info, "available_host_ram_bytes", return_value=12 * GIB):
             self.assertEqual(available_resources()[1], int(12 * GIB * .7))
             self.assertEqual(default_cache_bytes(), 3 * GIB)
-        with patch.object(platform_info, "available_host_ram_bytes", return_value=None):
-            self.assertEqual(available_resources()[1], 0)
+        with patch("shared.compute_schedule.sys.platform", "linux"), \
+                patch.object(platform_info, "available_host_ram_bytes", return_value=None):
+            # 8bcff3c5: None means "memory unknown"; 0 now means "exhausted" (the scheduler logs them apart).
+            self.assertIsNone(available_resources()[1])
             self.assertEqual(default_cache_bytes(), 256 * 1024 ** 2)
 
 

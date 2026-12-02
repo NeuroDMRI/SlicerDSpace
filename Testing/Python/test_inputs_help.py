@@ -194,7 +194,8 @@ class HelpTruthTest(unittest.TestCase):
     def test_b2_inputs_output_text_matches_the_batch_output_layout(self):
         module = self.load_batch_script()
         out = self.root / "out"
-        subject = SimpleNamespace(subject_id="sub-01", subject_root=self.root / "batch" / "sub-01")
+        # source_file=None: a folder input (58295871 added BatchSubject.source_file for single-file inputs).
+        subject = SimpleNamespace(subject_id="sub-01", subject_root=self.root / "batch" / "sub-01", source_file=None)
         command = module.build_subject_command(
             subject, pipeline_script=Path("p.py"), python_executable=Path("py"), output_root=out, run_name="r",
             execute=True, forwarded_args=[])

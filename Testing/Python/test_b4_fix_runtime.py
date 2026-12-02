@@ -111,26 +111,84 @@ class U4AbandonedReaderTests(unittest.TestCase):
         self.assertGreater(stream.read, read_at_return)  # the reader still drains the pipe ...
         self.assertLessEqual(_CountingQueue.puts, puts_at_return + 1)  # ... but queues nothing more
 
-    @POSIX
-    def test_u4_real_grandchild_that_writes_continuously(self):
-        script = "(while :; do echo noise; done) & exit 4"
-        # R3-T: a new session makes the shell the leader of its own process group; the background loop stays in
-        # that group, so the cleanup kills this test's processes only (pgid == shell pid), never a system-wide match.
+    def _stream_real_grandchild(self, script, grace=0.5, hang_guard=15.0):
+        """Stream ``script`` (run in a new session) and return the exit code, notices and phase times.
+
+        R3-T: a new session makes the shell the leader of its own process group; the background loop stays in that
+        group, so the cleanup kills this test's processes only (pgid == shell pid), never a system-wide match.
+        The call runs in a worker thread: a regression that waits for the endless grandchild's EOF fails at
+        ``hang_guard`` (the group kill closes the pipe) instead of hanging the suite.
+        """
         process = subprocess.Popen(["/bin/sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, bufsize=1, start_new_session=True)
         pgid = process.pid
-        count = [0]
+        times, notes, result = {}, [], {}
+        real_poll = process.poll
 
-        def on_line(line):
-            count[0] += 1
+        def poll():
+            code = real_poll()
+            if code is not None:
+                times.setdefault("exit", time.monotonic())  # first time the call can see the child's exit
+            return code
 
-        started = time.monotonic()
-        try:
-            code = stream_process_lines(process, on_line, grace_seconds=0.5)
-            self.assertLess(time.monotonic() - started, 2.5)
-            self.assertEqual(code, 4)
-        finally:
-            self.assertTrue(_kill_group(pgid), "the grandchild loop survived the process-group kill")
+        process.poll = poll
+
+        def run():
+            try:
+                result["code"] = stream_process_lines(process, lambda line: None, notice=notes.append,
+                                                      grace_seconds=grace)
+            except BaseException as exc:  # reported by the caller
+                result["error"] = exc
+            times["return"] = time.monotonic()
+            try:
+                os.killpg(pgid, 0)
+                result["grandchild_alive_at_return"] = True
+            except ProcessLookupError:
+                result["grandchild_alive_at_return"] = False
+
+        times["start"] = time.monotonic()
+        worker = threading.Thread(target=run, name="u4-real-grandchild", daemon=True)
+        worker.start()
+        worker.join(hang_guard)
+        result["hung"] = worker.is_alive()
+        result["group_killed"] = _kill_group(pgid)
+        worker.join(5.0)
+        start, exit_at, ret = times["start"], times.get("exit"), times.get("return")
+        result["phases"] = "start->exit %s s, exit->return %s s, total %s s" % (
+            "%.3f" % (exit_at - start) if exit_at else "?",
+            "%.3f" % (ret - exit_at) if exit_at and ret else "?",
+            "%.3f" % (ret - start) if ret else "?",
+        )
+        result["exit_to_return"] = (ret - exit_at) if exit_at and ret else None
+        result["notes"] = notes
+        return result
+
+    def _assert_returned_after_exit_without_waiting_for_the_grandchild(self, result, code, grace=0.5):
+        phases = result["phases"]
+        self.assertFalse(result["hung"], "stream_process_lines waited for the grandchild's EOF; " + phases)
+        self.assertNotIn("error", result, phases)
+        self.assertEqual(result["code"], code, phases)
+        self.assertEqual(result["notes"], [DESCENDANTS_NOTICE], phases)
+        # H8 itself: the call returned while the endless grandchild still held the pipe.
+        self.assertTrue(result["grandchild_alive_at_return"], phases)
+        # The product's own bound starts at the child's exit: grace + the final drain. The 2 s slack absorbs
+        # runner stalls; a bound counted from the test start also charged the child's start-up and exit to it
+        # (ubuntu 5.10.0 CI failed at 2.56-3.42 s against a 2.5 s total, while every phase probe on macOS and
+        # 2-core Linux stayed <= 1.54 s).
+        self.assertLess(result["exit_to_return"], grace + line_stream.DRAIN_SECONDS + 2.0, phases)
+        self.assertTrue(result["group_killed"], "the grandchild loop survived the process-group kill")
+
+    @POSIX
+    def test_u4_real_grandchild_that_writes_continuously(self):
+        result = self._stream_real_grandchild("(while :; do echo noise; done) & exit 4")
+        self._assert_returned_after_exit_without_waiting_for_the_grandchild(result, 4)
+
+    @POSIX
+    def test_u4_real_grandchild_bound_counts_from_a_late_child_exit(self):
+        # Simulated slow child: it exits 2.2 s after start while its grandchild floods the pipe. A bound counted
+        # from the test start (the old 2.5 s total) fails here although the call returns on time after the exit.
+        result = self._stream_real_grandchild("(while :; do echo noise; done) & sleep 2.2; exit 4")
+        self._assert_returned_after_exit_without_waiting_for_the_grandchild(result, 4)
 
     def test_u4_n5_slow_consumer_of_a_finished_reader_gets_every_line_and_no_notice(self):
         class Finite:
@@ -204,7 +262,7 @@ class R3LineStreamAndCleanupTests(unittest.TestCase):
         module_source = Path(__file__).read_text(encoding="utf-8")
         for tool in ("pk" + "ill", "pg" + "rep"):  # split so this test's own text does not match
             self.assertNotIn('"%s"' % tool, module_source)
-        test_source = inspect.getsource(U4AbandonedReaderTests.test_u4_real_grandchild_that_writes_continuously)
+        test_source = inspect.getsource(U4AbandonedReaderTests._stream_real_grandchild)  # both real-grandchild tests
         self.assertIn("start_new_session=True", test_source)
         self.assertIn("_kill_group(pgid)", test_source)
 

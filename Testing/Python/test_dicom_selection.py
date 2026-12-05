@@ -420,3 +420,33 @@ class DicomSelectionTests(unittest.TestCase):
             fresh = root / "second"
             prepare_inputs(InputImportConfig(normalized, fresh, "s", source_kind="canonical", mask_path=override))
             np.testing.assert_array_equal(np.asanyarray(nib.load(fresh / "input/nodif_brain_mask.nii.gz").dataobj), 1 - array)
+
+    def test_convertible_receipt_mask_header_check_works_without_nibabel(self):
+        import sys
+        from shared.convertible_input import convertible_receipt_is_current, prepare_convertible_root
+        from shared.input_import import _readable_mask_header
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            nii = root / "raw"
+            nii.mkdir()
+            self.outputs(nii, "scan")
+            mask = nii / "scan_mask.nii"
+            array = np.arange(24, dtype=np.uint8).reshape(2, 3, 4) % 2
+            nib.save(nib.Nifti1Image(array, np.eye(4)), mask)
+            normalized = prepare_convertible_root(nii, "s", target_root=root / "ws")
+            published_mask = normalized / "input/nodif_brain_mask.nii.gz"
+            mask_nifti2 = root / "mask2.nii.gz"
+            nib.save(nib.Nifti2Image(array, np.eye(4)), mask_nifti2)
+            mask_4d = root / "mask4d.nii.gz"
+            nib.save(nib.Nifti1Image(np.zeros((2, 3, 4, 2), dtype=np.uint8), np.eye(4)), mask_4d)
+            corrupt_gz = root / "corrupt.nii.gz"
+            corrupt_gz.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03not-valid-deflate")
+
+            with patch.dict(sys.modules, {"nibabel": None}):
+                self.assertTrue(convertible_receipt_is_current(nii, normalized))
+                self.assertTrue(_readable_mask_header(mask_nifti2))
+                self.assertFalse(_readable_mask_header(mask_4d))
+                self.assertFalse(_readable_mask_header(corrupt_gz))
+                published_mask.write_bytes(mask.read_bytes())
+                self.assertFalse(convertible_receipt_is_current(nii, normalized))

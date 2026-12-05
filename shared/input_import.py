@@ -1266,12 +1266,47 @@ def _publish_nifti_gz(source: Path, target: Path, *, force: bool) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _read_nifti_ndim_stdlib(path: Path) -> int | None:
+    """Read NIfTI-1/2 ndim without nibabel (e.g. stock Slicer 5.12 GUI Python)."""
+    import struct
+    import zlib
+
+    opener = gzip.open if path.name.lower().endswith(".gz") else open
+    try:
+        with opener(path, "rb") as stream:
+            header = stream.read(540)
+    except (OSError, EOFError, ValueError, zlib.error):
+        return None
+    if len(header) < 348:
+        return None
+    for endian in ("<", ">"):
+        sizeof_hdr = struct.unpack_from(f"{endian}i", header, 0)[0]
+        if sizeof_hdr == 348 and header[344:348] in (b"n+1\x00", b"ni1\x00"):
+            dims = struct.unpack_from(f"{endian}8h", header, 40)
+            ndim = dims[0]
+            if 1 <= ndim <= 7 and all(d > 0 for d in dims[1 : 1 + ndim]):
+                return int(ndim)
+            return None
+        if sizeof_hdr == 540 and len(header) >= 540 and header[4:12] in (b"n+2\x00\r\n\x1a\n", b"ni2\x00\r\n\x1a\n"):
+            dims = struct.unpack_from(f"{endian}8q", header, 16)
+            ndim = dims[0]
+            if 1 <= ndim <= 7 and all(d > 0 for d in dims[1 : 1 + ndim]):
+                return int(ndim)
+            return None
+    return None
+
+
 def _readable_mask_header(path: Path) -> bool:
-    import nibabel as nib
+    import zlib
+
+    try:
+        import nibabel as nib
+    except ImportError:
+        return _read_nifti_ndim_stdlib(path) == 3
 
     try:
         return len(nib.load(str(path)).shape) == 3
-    except (OSError, ValueError, EOFError, nib.filebasedimages.ImageFileError):
+    except (OSError, ValueError, EOFError, zlib.error, nib.filebasedimages.ImageFileError):
         return False
 
 

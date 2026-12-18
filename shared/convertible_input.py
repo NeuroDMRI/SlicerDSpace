@@ -145,6 +145,8 @@ def _source_signature(source: Path, extra: dict[str, Path]) -> dict[str, Any]:
     data_file = _nhdr_data_file(source)  # R29: an edited data file under the same NHDR header is another input state
     if data_file is not None and (raw := _path_signature(data_file)) is not None:
         records["raw"] = raw
+    if source.suffix.lower() in (".nrrd", ".nhdr") and "metadata_path" in extra:
+        records["metadata_path"] = _path_signature(extra["metadata_path"], hash_contents=True)
     return records
 
 
@@ -183,8 +185,10 @@ def _receipt_matches(found: tuple[str, Path, Path, dict[str, Path]], dest_root: 
                     return False
             if kind == "nrrd":
                 # Gradient frame (batch 2): bvecs imported before the fix from an oblique NRRD are imported again.
-                from shared.input_import import _canonical_targets, _nrrd_import_gradients_current
+                from shared.input_import import _canonical_targets, _nrrd_import_gradients_current, _nrrd_metadata_current
 
+                if not _nrrd_metadata_current(input_dir, current.get("metadata_path")):
+                    return False
                 if not _nrrd_import_gradients_current(source_file, _canonical_targets(dest_root)):
                     return False
             if legacy and upgrade:

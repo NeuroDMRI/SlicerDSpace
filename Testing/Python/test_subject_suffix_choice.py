@@ -105,6 +105,37 @@ class SubjectChoiceCase(unittest.TestCase):
 
 
 class ChooseSubjectTest(SubjectChoiceCase):
+    def test_nhdr_sidecar_repaired_and_updated_even_at_same_mtime(self):
+        from shared.convertible_input import prepare_convertible_root, convertible_receipt_is_current
+
+        header, raw = write_detached_nrrd(self.tmp / "source")
+        source = header.with_suffix(".json")
+        dest = self.out / "input" / "dwi.json"
+
+        def prepare():
+            prepare_convertible_root(header, "3167", dwiconvert=Path("/converter"), target_root=self.out)
+
+        with patch("shared.input_import._run", side_effect=fake_dwiconvert) as run:
+            source.write_text('{"EchoTime":0.08}')
+            prepare()
+            self.assertEqual(dest.read_bytes(), source.read_bytes())
+            prepare()
+            self.assertEqual(run.call_count, 1)
+            for path in (dest, source):
+                mt = path.stat().st_mtime_ns
+                path.write_text('{"EchoTime":0.09}')
+                os.utime(path, ns=(mt, mt))
+                self.assertFalse(convertible_receipt_is_current(header, self.out))
+                prepare()
+                self.assertEqual(dest.read_bytes(), source.read_bytes())
+                self.assertTrue(convertible_receipt_is_current(header, self.out))
+            self.assertEqual(run.call_count, 3)
+            source.write_text("[]")
+            with self.assertRaisesRegex(ValueError, "JSON object"):
+                prepare()
+            self.assertEqual(json.loads(dest.read_text()), {"EchoTime": 0.09})
+            self.assertEqual(run.call_count, 3)
+
     def test_d3_2_empty_output_folder_gives_the_base_id_new(self) -> None:
         choice = self.choose(self.config(write_nifti(self.tmp / "a")))
         self.assertEqual((choice.subject_id, choice.subject_root, choice.decision), ("3167", self.out / "3167", "new"))

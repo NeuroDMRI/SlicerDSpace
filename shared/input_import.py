@@ -391,6 +391,14 @@ def _correct_nrrd_import_gradients(source: Path, targets: dict[str, Path]) -> di
             "dwiconvert_max_error_deg": check["max_error_deg"], "bvals": "kept", "image": "kept"}
 
 
+def _nrrd_metadata_current(input_dir: Path, expected: dict[str, Any] | None) -> bool:
+    """A receipt alone cannot guarantee the published sidecar still exists and matches."""
+    if expected is None:
+        return True
+    actual = _path_signature(input_dir / "dwi.json", hash_contents=True)
+    return actual is not None and actual["sha256"] == expected.get("sha256")
+
+
 def _nrrd_import_gradients_current(source: Path, targets: dict[str, Path]) -> bool:
     from shared import gradient_frame
 
@@ -566,7 +574,7 @@ def build_import_plan(config: InputImportConfig) -> dict[str, Any]:
             if source_kind == "nifti"
             else None,
             "metadata": (config.metadata_path or _sidecar_for(source, ".json")).expanduser().as_posix()
-            if source_kind == "nifti"
+            if source_kind == "nifti" or (source_kind == "nrrd" and config.metadata_path is not None)
             else None,
             "mask": config.mask_path.expanduser().as_posix() if config.mask_path else None,
         },
@@ -714,6 +722,8 @@ def _import_source_signatures(
         "dwi": _path_signature(source),
         "mask": mask_sig,
     }
+    if config.metadata_path is not None:
+        signatures["metadata"] = _path_signature(config.metadata_path, hash_contents=True)
     data_file = _nhdr_data_file(source)
     if data_file is not None and (raw_sig := _path_signature(data_file)) is not None:
         signatures["raw"] = raw_sig  # R29: an edited data file under the same header is another input state
@@ -1365,6 +1375,8 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
     source_kind = plan["source_kind"]
     backend = plan["backend"]
     hash_outputs = source_kind == "dicom" and config.output_kind == "canonical-nifti"
+    if source_kind == "nrrd" and config.metadata_path is not None and not config.dry_run:
+        _validate_optional_metadata(config.metadata_path.expanduser(), explicit=True)
     if source_kind == "dicom" and config.dicom_series is None and not config.dry_run:
         from shared.dicom_input import scan_series
         series = scan_series(source)
@@ -1402,6 +1414,7 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
             ))
             and saved.get("output_signatures") == _output_signatures(targets, hash_contents=hash_outputs)
             and (config.mask_path is None or _readable_mask_header(targets["mask"]))
+            and (source_kind != "nrrd" or _nrrd_metadata_current(targets["input_dir"], source_sigs.get("metadata")))
             and (source_kind != "nrrd" or backend != "dwiconvert" or _nrrd_import_gradients_current(source, targets))
         ):
             if old_signatures:  # reused once: the manifest now records the data file, so the next edit is seen
@@ -1571,6 +1584,9 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
 
                     conv_img = nib.load(str(staged_targets["dwi"]))
                     _validate_optional_mask(config.mask_path, conv_img.shape[:3], conv_img.affine)
+                if source_kind == "nrrd" and config.metadata_path is not None:
+                    metadata = config.metadata_path.expanduser().resolve()
+                    copy_file_atomic(metadata, staged_targets["metadata"])
                 has_staged_metadata = staged_targets["metadata"].is_file()
                 if has_staged_metadata:
                     _validate_optional_metadata(staged_targets["metadata"], explicit=False)
@@ -1587,6 +1603,8 @@ def prepare_inputs(config: InputImportConfig) -> dict[str, Any]:
                     _publish_nifti_gz(config.mask_path.expanduser().resolve(), targets["mask"], force=config.force)
                 if config.force:
                     protected = {config.mask_path.expanduser().resolve()} if config.mask_path is not None else set()
+                    if source_kind == "nrrd" and config.metadata_path is not None:
+                        protected.add(config.metadata_path.expanduser().resolve())
                     _cleanup_stale_canonical_artifacts(
                         targets,
                         keep_metadata=has_staged_metadata,

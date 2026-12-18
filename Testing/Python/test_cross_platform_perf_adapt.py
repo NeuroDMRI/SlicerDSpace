@@ -218,14 +218,16 @@ class SharedHardwareAdaptCrossPlatformTests(unittest.TestCase):
         from microstructure import dki, noddi_accel
 
         fake_cfg = types.SimpleNamespace(num_threads=None)
-        with mock.patch.dict(os.environ, {}, clear=False):
+        # Simulated hosts must not inherit the test runner's live RAM pressure or cgroup quota.
+        with (mock.patch.dict(os.environ, {}, clear=False),
+              mock.patch("shared.hardware_adapt.linux_cgroup_limits", return_value={"cpu_limit": None}),
+              mock.patch("shared.hardware_adapt.query_host_available_ram_bytes", return_value=256 * 1024**3)):
             os.environ.pop("SLICERDSPACE_STAGE_CPUS", None)
             with (
                 mock.patch.object(dki.sys, "platform", "linux"),
                 mock.patch.dict(dki.sys.modules, {"torch": None}),
                 mock.patch("microstructure.dki.os.sched_getaffinity", return_value=set(range(144)), create=True),
                 mock.patch("shared.hardware_adapt.host_total_ram_gib", return_value=500.0),
-                mock.patch("shared.hardware_adapt.query_host_available_ram_bytes", return_value=256 * 1024**3),
             ):
                 self.assertEqual(dki._resolve_dki_fork_workers(fake_cfg), 72)
             # Windows has no os.sched_getaffinity; hide the Linux runner's real one so the

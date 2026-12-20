@@ -151,22 +151,22 @@
       windows_x64_base: {
         filename: 'SlicerDSpace-v1.0.0-Windows-x64.zip',
         url: RELEASE_BASE + '/SlicerDSpace-v1.0.0-Windows-x64.zip',
-        size_bytes: 370721730,
-        sha256: '49208b924382c58acf5f5a2a41e22f599ac87bef4d97590b1106d6d205dcc20d',
+        size_bytes: 370722699,
+        sha256: 'ed0a97854df4f66bc70eebb79bc0de31d83df5789e7e9a2d91a6d375bd536469',
         parts: []
       },
       linux_x64_base: {
         filename: 'SlicerDSpace-v1.0.0-Linux-x64.tar.gz',
         url: RELEASE_BASE + '/SlicerDSpace-v1.0.0-Linux-x64.tar.gz',
-        size_bytes: 519271397,
-        sha256: '7da528b9f8d3f429b281f118e84bc5b2f5f406f1a9a0f40caa57bd29734bf102',
+        size_bytes: 519272355,
+        sha256: '0564cb456bc6989dac04628428eb482ab44263b310fd867cbcc7725f15027a81',
         parts: []
       },
       macos_arm64_base: {
         filename: 'SlicerDSpace-v1.0.0-macOS-arm64.tar.gz',
         url: RELEASE_BASE + '/SlicerDSpace-v1.0.0-macOS-arm64.tar.gz',
-        size_bytes: 748815557,
-        sha256: 'ce82c65fc51679abe54c4a62525029ab4a2d3e368eee7d266731ec272c457386',
+        size_bytes: 748817441,
+        sha256: '758fc2947f50cc147ef3b4df98e01c9ca8ffc5cfedbd5399973e3516b5ec1e8e',
         parts: []
       }
     }
@@ -182,7 +182,7 @@
       modelPlaceholder: '~/Library/Application Support/SlicerDSpace/model-assets',
       setupZipName: 'SlicerDSpaceSetup-macOS.zip',
       scriptName: 'Install-SlicerDSpace.command',
-      baseEstimateBytes: 748815557
+      baseEstimateBytes: 748817441
     },
     windows: {
       label: 'Windows',
@@ -192,7 +192,7 @@
       modelPlaceholder: '%LOCALAPPDATA%\\SlicerDSpace\\model-assets',
       setupZipName: 'SlicerDSpaceSetup-Windows.zip',
       scriptName: 'Install-SlicerDSpace.bat',
-      baseEstimateBytes: 370721730
+      baseEstimateBytes: 370722699
     },
     linux: {
       label: 'Linux',
@@ -202,7 +202,7 @@
       modelPlaceholder: '~/.local/share/SlicerDSpace/model-assets',
       setupZipName: 'SlicerDSpaceSetup-Linux.zip',
       scriptName: 'Install-SlicerDSpace.sh',
-      baseEstimateBytes: 519271397
+      baseEstimateBytes: 519272355
     }
   };
 

@@ -16,8 +16,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-Windows-x64.zip",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-Windows-x64.zip",
-      "size_bytes": 370721730,
-      "sha256": "49208b924382c58acf5f5a2a41e22f599ac87bef4d97590b1106d6d205dcc20d",
+      "size_bytes": 370722699,
+      "sha256": "ed0a97854df4f66bc70eebb79bc0de31d83df5789e7e9a2d91a6d375bd536469",
       "published": true,
       "parts": []
     },
@@ -27,8 +27,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-Linux-x64.tar.gz",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-Linux-x64.tar.gz",
-      "size_bytes": 519271397,
-      "sha256": "7da528b9f8d3f429b281f118e84bc5b2f5f406f1a9a0f40caa57bd29734bf102",
+      "size_bytes": 519272355,
+      "sha256": "0564cb456bc6989dac04628428eb482ab44263b310fd867cbcc7725f15027a81",
       "published": true,
       "parts": []
     },
@@ -38,8 +38,8 @@
       "mode": "base",
       "filename": "SlicerDSpace-v1.0.0-macOS-arm64.tar.gz",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-macOS-arm64.tar.gz",
-      "size_bytes": 748815557,
-      "sha256": "ce82c65fc51679abe54c4a62525029ab4a2d3e368eee7d266731ec272c457386",
+      "size_bytes": 748817441,
+      "sha256": "758fc2947f50cc147ef3b4df98e01c9ca8ffc5cfedbd5399973e3516b5ec1e8e",
       "published": true,
       "parts": []
     }
@@ -49,33 +49,33 @@
       "os": "windows",
       "filename": "SlicerDSpaceSetup-Windows.zip",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpaceSetup-Windows.zip",
-      "size_bytes": 147412,
-      "sha256": "b77cdbe4194ecfada5322e8ed123eafdda35732f85430a440a6bcc020dcb1129",
+      "size_bytes": 147387,
+      "sha256": "534c74eda04f42074ccb5c3e082ff1f368961cfd39058701acf0de2f706655ae",
       "published": true
     },
     "linux": {
       "os": "linux",
       "filename": "SlicerDSpaceSetup-Linux.zip",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpaceSetup-Linux.zip",
-      "size_bytes": 147413,
-      "sha256": "c2704fe015c017a98a741aa4e70e40c5fa8fd4a4154871c23e41a76cb2f91c55",
+      "size_bytes": 147393,
+      "sha256": "e2c23603ba1ae41b80598c492ac34ce60bea3fac18535816b24be5d2d18ae131",
       "published": true
     },
     "macos": {
       "os": "macos",
       "filename": "SlicerDSpaceSetup-macOS.zip",
       "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpaceSetup-macOS.zip",
-      "size_bytes": 180794,
-      "sha256": "1837b47ab32b70a0497741ba6a882a551af6cf39a0db060b5e4043dd68a34819",
+      "size_bytes": 180770,
+      "sha256": "870e2e4ad96163e58d294bca6379d6d566b51d3e6ee97b0d1e6417700155b35d",
       "published": true
     }
   },
   "code_overlay": {
     "filename": "SlicerDSpace-v1.0.0-CodeOverlay.tar.gz",
     "url": "https://github.com/NeuroDMRI/SlicerDSpace/releases/download/v1.0.0/SlicerDSpace-v1.0.0-CodeOverlay.tar.gz",
-    "size_bytes": 4610771,
-    "sha256": "04b2a93f2e069d140c07ad77d4e890a8970fca48d2add00b5448d9a5b1c1c85e",
-    "code_sha256": "a488587840a93b1a51d5195fc2d32af8325ee4b64d6e31318877608c0c7e7abf",
+    "size_bytes": 4611673,
+    "sha256": "e3673514af4dee17e104287ddb24f3c4b871204dfa2e16bb135b31494ea7fb9a",
+    "code_sha256": "4ed80b0e0e8a62c4ef96b8e620c622768a6689b378931426e10a134490a0b338",
     "runtime_abi_version": 1,
     "version": "1.0.0"
   },

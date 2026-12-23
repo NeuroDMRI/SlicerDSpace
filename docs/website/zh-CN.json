@@ -1528,5 +1528,17 @@
   "for all algorithm recipes, PowerShell wrappers, regional analysis (": "获取全部算法命令、PowerShell 封装、脑区分析（",
   ") and parameter experiments (": "）与参数实验（",
   "), and": "），并参阅",
-  "for update and troubleshooting notes.": "了解更新与排障说明。"
+  "for update and troubleshooting notes.": "了解更新与排障说明。",
+  "Citation": "引用",
+  "Cite": "引用",
+  "If you use SlicerDSpace in your research, please cite the preprint below along with the component methods used in your analysis.": "若在研究中使用了 SlicerDSpace，请引用下方预印本及分析中使用的组件方法。",
+  "Preprint · arXiv:2612.32230": "预印本 · arXiv:2612.32230",
+  "arXiv:2612.32230": "arXiv:2612.32230",
+  "DOI 10.48550/arXiv.2612.32230": "DOI 10.48550/arXiv.2612.32230",
+  "BibTeX": "BibTeX",
+  "Please also cite the core anatomical-prior methods (": "请同时引用核心解剖先验方法（",
+  ") and any downstream algorithms used in the": "）以及上方",
+  "methods table": "分析方法目录",
+  "above.": "中实际使用的下游算法。",
+  "Preprint (arXiv)": "预印本 (arXiv)"
 }

@@ -15,11 +15,12 @@
 [![MRtrix3](https://img.shields.io/badge/Optional-MRtrix3-4C9A8A)](#技术栈)
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-Install_%2B_Use-576B95)](#agent-skills)
 [![Website](https://img.shields.io/badge/Website-Project_home-334155)](https://neurodmri.github.io/SlicerDSpace/)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.32230-B31B1B)](https://arxiv.org/abs/2612.32230)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-4D7587)](LICENSE.txt)
 
 [概览](#概览) | [宣传视频](#宣传视频) | [技术栈](#技术栈) | [Agent Skills](#agent-skills) | [安装](#安装) | [快速开始](#快速开始) | [CLI](#命令行) | [文档](#文档) | [引用](#引用) | [English](README.md)
 
-[项目网站](https://neurodmri.github.io/SlicerDSpace/) | [使用指南](docs/README.zh-CN.md) | [发布状态](#验证与发布状态)
+[项目网站](https://neurodmri.github.io/SlicerDSpace/) | [预印本 (arXiv)](https://arxiv.org/abs/2612.32230) | [使用指南](docs/README.zh-CN.md) | [发布状态](#验证与发布状态)
 
 </div>
 
@@ -332,12 +333,30 @@ PythonSlicer scripts/audit_slicer_extension_metadata.py --json
 
 ## 引用
 
-通过 [CITATION.cff](CITATION.cff) 引用所用软件版本，并引用实际使用的方法：
+若在研究中使用了 SlicerDSpace，请先引用 SlicerDSpace 预印本论文（[arXiv:2612.32230](https://arxiv.org/abs/2612.32230)，[DOI: 10.48550/arXiv.2612.32230](https://doi.org/10.48550/arXiv.2612.32230)；结构化引用信息同步维护于 [CITATION.cff](CITATION.cff)）：
+
+> Li, C., Ji, W., Zhang, W., Wang, X., Zhu, X., Li, Y., & Zhang, F. (2026).
+> *SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space.*
+> arXiv preprint arXiv:2612.32230. https://doi.org/10.48550/arXiv.2612.32230
+
+```bibtex
+@misc{li2026slicerdspacediffusionmriframework,
+  title         = {SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space},
+  author        = {Chengjin Li and Wenjun Ji and Wei Zhang and Xiaofan Wang and Xi Zhu and Yijie Li and Fan Zhang},
+  year          = {2026},
+  eprint        = {2612.32230},
+  archivePrefix = {arXiv},
+  primaryClass  = {eess.IV},
+  doi           = {10.48550/arXiv.2612.32230},
+  url           = {https://arxiv.org/abs/2612.32230}
+}
+```
+
+请同时引用分析中实际使用的组件方法：
 [DDSurfer](https://doi.org/10.1002/advs.76596)、
 [DDSeg](https://doi.org/10.1016/j.neuroimage.2021.117934)、
 [DDParcel](https://doi.org/10.1109/TMI.2023.3331691)。
-其他集成方法见[主页参考文献](https://neurodmri.github.io/SlicerDSpace/#cite)。
-SlicerDSpace 协议论文仍在准备中。
+其他集成方法与引用详情见[项目主页引用板块](https://neurodmri.github.io/SlicerDSpace/#cite)。
 
 ---
 

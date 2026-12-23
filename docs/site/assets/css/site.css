@@ -1194,6 +1194,37 @@ figcaption {
 .paper .venue { font-size: 15px; margin-bottom: 10px; }
 .paper p:last-child { margin-top: auto; padding-top: 6px; }
 .doi { font-family: var(--f-mono); font-size: 13px; overflow-wrap: anywhere; }
+.cite-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  max-width: 62em;
+}
+.cite-card {
+  padding: 24px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #080b10;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.cite-card .chip { align-self: flex-start; margin-bottom: 4px; }
+.cite-title { font-size: 20px; line-height: 1.35; margin: 0; text-wrap: pretty; }
+.cite-card .authors { font-size: 14.5px; color: var(--muted); line-height: 1.55; margin: 0; }
+.cite-card .venue { font-size: 14.5px; color: var(--muted); margin: 0; }
+.cite-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 6px;
+}
+.cite-bib { margin: 0; }
+.cite-bib pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* ---------- Footer ---------- */
 .site-footer {

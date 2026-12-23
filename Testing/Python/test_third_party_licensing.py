@@ -161,6 +161,11 @@ class CitationCffTest(unittest.TestCase):
         self.assertIn('doi: "10.1109/TMI.2023.3331691"', self.text)
         self.assertIn('doi: "10.1016/j.neuroimage.2021.117934"', self.text)
 
+    def test_records_slicerdspace_arxiv_preprint_preferred_citation(self) -> None:
+        self.assertIn("arXiv:2612.32230", self.text)
+        self.assertIn('doi: "10.48550/arXiv.2612.32230"', self.text)
+        self.assertIn('url: "https://arxiv.org/abs/2612.32230"', self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

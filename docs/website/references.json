@@ -386,6 +386,13 @@
       "url": "https://doi.org/10.1016/j.fmre.2025.12.030",
       "link_label": "DOI 10.1016/j.fmre.2025.12.030",
       "provenance": "https://api.crossref.org/works/10.1016%2Fj.fmre.2025.12.030"
+    },
+    {
+      "id": 56,
+      "citation": "Li C, Ji W, Zhang W, Wang X, Zhu X, Li Y, Zhang F. SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space. arXiv preprint arXiv:2612.32230, 2026.",
+      "url": "https://arxiv.org/abs/2612.32230",
+      "link_label": "arXiv:2612.32230",
+      "provenance": "https://export.arxiv.org/api/query?id_list=2612.32230"
     }
   ]
 }

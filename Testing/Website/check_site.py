@@ -85,6 +85,8 @@ ALLOWED_URLS = {
     "https://doi.org/10.18112/openneuro.ds004666.v1.0.8",
     "https://doi.org/10.3389/fninf.2014.00008",
     "https://doi.org/10.5281/zenodo.2648292",
+    "https://arxiv.org/abs/2612.32230",
+    "https://doi.org/10.48550/arXiv.2612.32230",
     "https://neurodmri.github.io/SlicerDSpace/",
     "https://neurodmri.github.io/SlicerDSpace/zh.html",
     "https://neurodmri.github.io/SlicerDSpace/assets/img/social.jpg",
@@ -445,7 +447,7 @@ def local_refs(pages):
 # XML namespace URIs (for example in inline SVG) are identifiers, not requests.
 NAMESPACE_PREFIXES = ("http://www.w3.org/",)
 
-URL_RE = re.compile(r"https?://[^\s\"'<>`\\]+")
+URL_RE = re.compile(r"https?://[^\s\"'<>`\\{}]+")
 
 
 @check("external_urls")
@@ -714,9 +716,14 @@ def claims_required(pages):
 def claims_banned(pages):
     problems = []
     text = wide_text(pages)
-    # Paper titles (e.g. dcm2niix's "The first step...") are not product claims.
+    # Paper titles (e.g. dcm2niix's "The first step..." or the arXiv preprint
+    # title containing "T1w-Free") are bibliographic titles, not product claims.
     for row in REFERENCE_CATALOG["references"]:
         text = text.replace(" ".join(row["citation"].split()), "")
+    text = text.replace(
+        "SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space",
+        "",
+    )
     for pat in BANNED:
         for m in re.finditer(pat, text, re.I):
             ctx = text[max(0, m.start() - 30):m.end() + 30]

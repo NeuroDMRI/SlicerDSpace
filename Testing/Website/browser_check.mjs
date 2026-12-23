@@ -534,9 +534,11 @@ async function runReferenceLinks(browser, origin) {
         && link.target === '_blank' && link.rel.includes('noopener')
         && link.text === `[${link.id}]`;
     }), `references ${width}px${noJs ? ' no JS' : ''}: all method links match reviewed primary sources`);
-    record(await page.locator('#cite, .ref-list, a[href^="#ref-"]').count() === 0 &&
+    record(await page.locator('.ref-list, a[href^="#ref-"]').count() === 0 &&
+      await page.locator('#cite a[href="https://arxiv.org/abs/2612.32230"]').count() >= 1 &&
+      await page.locator('#cite [data-code] code').count() === 1 &&
       await page.locator('.int-table [data-reference="21"]').getAttribute('href') === referenceById.get('21').url,
-      `references ${width}px${noJs ? ' no JS' : ''}: direct DOI links replace the standalone bibliography`);
+      `references ${width}px${noJs ? ' no JS' : ''}: direct DOI links replace the standalone bibliography and #cite lists arXiv preprint`);
     record(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       `references ${width}px${noJs ? ' no JS' : ''}: linked methods table does not widen the page`);
     const footer = page.locator('.site-footer');
@@ -748,7 +750,8 @@ async function runLanguages(browser, origin) {
         await page.locator('[data-perf-filter], #perf-count').count() === 0 &&
         await page.locator('#integrated tr[data-method]').count() === 30 &&
         await page.locator('.int-table .method-reference').count() > 35 &&
-        await page.locator('#cite').count() === 0,
+        await page.locator('#cite a[href="https://arxiv.org/abs/2612.32230"]').count() >= 1 &&
+        await page.locator('#cite [data-code] code').count() === 1,
       `language ${width}px: translated optimization figures, Chinese Markdown index and complete method/reference catalogs`);
     await page.locator('.lang-btn[data-lang="en"]').click();
     await page.waitForURL(url => url.pathname.endsWith('/index.html'));

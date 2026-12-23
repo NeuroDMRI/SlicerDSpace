@@ -15,11 +15,12 @@
 [![MRtrix3](https://img.shields.io/badge/Optional-MRtrix3-4C9A8A)](#technology-stack)
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-Install_%2B_Use-576B95)](#agent-skills)
 [![Website](https://img.shields.io/badge/Website-Project_home-334155)](https://neurodmri.github.io/SlicerDSpace/)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.32230-B31B1B)](https://arxiv.org/abs/2612.32230)
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-4D7587)](LICENSE.txt)
 
 [Overview](#overview) | [Video](#video) | [Technology](#technology-stack) | [Agent Skills](#agent-skills) | [Install](#installation) | [Quick Start](#quick-start) | [CLI](#command-line) | [Documentation](#documentation) | [Citation](#citation) | [中文](README.zh-CN.md)
 
-[Project Website](https://neurodmri.github.io/SlicerDSpace/) | [User Guides](docs/README.md) | [Release Status](#validation-and-release-status)
+[Project Website](https://neurodmri.github.io/SlicerDSpace/) | [Preprint (arXiv)](https://arxiv.org/abs/2612.32230) | [User Guides](docs/README.md) | [Release Status](#validation-and-release-status)
 
 </div>
 
@@ -364,12 +365,33 @@ and the [managed-setup guide](docs/setup/MANAGED_SETUP.md) for dependency repair
 
 ## Citation
 
-Cite the software version through [CITATION.cff](CITATION.cff) and the methods
-used in your analysis: [DDSurfer](https://doi.org/10.1002/advs.76596),
+If you use SlicerDSpace in your research, please cite the SlicerDSpace preprint
+([arXiv:2612.32230](https://arxiv.org/abs/2612.32230),
+[DOI: 10.48550/arXiv.2612.32230](https://doi.org/10.48550/arXiv.2612.32230);
+structured metadata is also provided in [CITATION.cff](CITATION.cff)):
+
+> Li, C., Ji, W., Zhang, W., Wang, X., Zhu, X., Li, Y., & Zhang, F. (2026).
+> *SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space.*
+> arXiv preprint arXiv:2612.32230. https://doi.org/10.48550/arXiv.2612.32230
+
+```bibtex
+@misc{li2026slicerdspacediffusionmriframework,
+  title         = {SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space},
+  author        = {Chengjin Li and Wenjun Ji and Wei Zhang and Xiaofan Wang and Xi Zhu and Yijie Li and Fan Zhang},
+  year          = {2026},
+  eprint        = {2612.32230},
+  archivePrefix = {arXiv},
+  primaryClass  = {eess.IV},
+  doi           = {10.48550/arXiv.2612.32230},
+  url           = {https://arxiv.org/abs/2612.32230}
+}
+```
+
+Please also cite the component methods used in your analysis:
+[DDSurfer](https://doi.org/10.1002/advs.76596),
 [DDSeg](https://doi.org/10.1016/j.neuroimage.2021.117934) and
 [DDParcel](https://doi.org/10.1109/TMI.2023.3331691).
-Additional integrated methods are listed in the [website bibliography](https://neurodmri.github.io/SlicerDSpace/#cite).
-The SlicerDSpace protocol manuscript is in preparation.
+Additional integrated methods and citation details are listed on the [project website](https://neurodmri.github.io/SlicerDSpace/#cite).
 
 ---
 

@@ -20,7 +20,7 @@
 <link rel="apple-touch-icon" href="assets/img/icon-180.png">
 <link rel="preload" href="assets/fonts/InterTight.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/css/site.css?v=start-redesign-20261123-8">
+<link rel="stylesheet" href="assets/css/site.css?v=cite-arxiv-20261223-1">
 <link rel="stylesheet" href="assets/css/performance.css?v=hidden-details-1">
 <link rel="stylesheet" href="assets/css/installer-customizer.css?v=direct-os-1">
 <script>document.documentElement.classList.add('js');</script>
@@ -48,6 +48,7 @@
         <li><a href="#outputs">分析结果</a></li>
         <li><a href="#performance">性能优化</a></li>
         <li><a href="#integrated">分析方法</a></li>
+        <li><a href="#cite">引用</a></li>
       </ul>
     </nav>
     <div class="language-switch" role="group" aria-label="语言">
@@ -448,6 +449,40 @@ PY</code></pre>
   </div>
 </section>
 
+<section class="section section-alt reveal" id="cite">
+  <div class="container">
+    <h2 class="eyebrow">引用</h2>
+    <p class="intro">若在研究中使用了 SlicerDSpace，请引用下方预印本及分析中使用的组件方法。</p>
+    <div class="cite-layout">
+      <article class="card cite-card">
+        <span class="chip">预印本 · arXiv:2612.32230</span>
+        <h3 class="cite-title ref-text">SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space</h3>
+        <p class="authors ref-text">Chengjin Li, Wenjun Ji, Wei Zhang, Xiaofan Wang, Xi Zhu, Yijie Li &amp; Fan Zhang</p>
+        <p class="venue ref-text">arXiv preprint arXiv:2612.32230 (eess.IV), 2026.</p>
+        <div class="cite-links">
+          <a class="url-link doi" href="https://arxiv.org/abs/2612.32230" target="_blank" rel="noopener">arXiv:2612.32230</a>
+          <a class="url-link doi" href="https://doi.org/10.48550/arXiv.2612.32230" target="_blank" rel="noopener">DOI 10.48550/arXiv.2612.32230</a>
+          <a class="url-link doi" href="https://github.com/NeuroDMRI/SlicerDSpace/blob/main/CITATION.cff" target="_blank" rel="noopener">CITATION.cff</a>
+        </div>
+      </article>
+      <div class="code cite-bib" data-code>
+        <div class="code-head"><span>BibTeX</span><button class="copy" type="button" hidden>复制</button></div>
+        <pre><code>@misc{li2026slicerdspacediffusionmriframework,
+  title         = {SlicerDSpace: A Diffusion MRI Framework for Brain Microstructure and Connectivity Analyses with T1w-Free Anatomical Priors in Diffusion Space},
+  author        = {Chengjin Li and Wenjun Ji and Wei Zhang and Xiaofan Wang and Xi Zhu and Yijie Li and Fan Zhang},
+  year          = {2026},
+  eprint        = {2612.32230},
+  archivePrefix = {arXiv},
+  primaryClass  = {eess.IV},
+  doi           = {10.48550/arXiv.2612.32230},
+  url           = {https://arxiv.org/abs/2612.32230}
+}</code></pre>
+      </div>
+    </div>
+    <p class="note">请同时引用核心解剖先验方法（<a href="https://doi.org/10.1002/advs.76596" target="_blank" rel="noopener">DDSurfer</a>, <a href="https://doi.org/10.1016/j.neuroimage.2021.117934" target="_blank" rel="noopener">DDSeg</a>, <a href="https://doi.org/10.1109/TMI.2023.3331691" target="_blank" rel="noopener">DDParcel</a>）以及上方 <a href="#integrated">分析方法目录</a> 中实际使用的下游算法。</p>
+  </div>
+</section>
+
 
 </main>
 
@@ -464,12 +499,14 @@ PY</code></pre>
             <li><a href="#outputs">分析结果</a></li>
             <li><a href="#performance">性能优化</a></li>
             <li><a href="#integrated">分析方法</a></li>
+            <li><a href="#cite">引用</a></li>
           </ul>
         </div>
         <div>
           <h2 class="foot-title">资源</h2>
           <ul>
             <li><a href="#start">开始使用</a></li>
+            <li><a href="https://arxiv.org/abs/2612.32230" target="_blank" rel="noopener">预印本 (arXiv)</a></li>
             <li><a href="https://github.com/NeuroDMRI/SlicerDSpace" target="_blank" rel="noopener">GitHub</a></li>
             <li><a href="https://github.com/NeuroDMRI/SlicerDSpace/releases" target="_blank" rel="noopener">发布包下载</a></li>
             <li><a href="https://github.com/NeuroDMRI/SlicerDSpace/blob/main/CITATION.cff" target="_blank" rel="noopener">引用本软件</a></li>

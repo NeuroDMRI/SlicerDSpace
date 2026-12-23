@@ -45,7 +45,7 @@ class WebsiteEditorialCopyTests(unittest.TestCase):
                 nav = re.search(r'<nav class="site-nav"[^>]*>(.*?)</nav>', doc, re.S).group(1)
                 self.assertEqual(
                     re.findall(r'href="(#[^"]+)"', nav),
-                    ['#film', '#start', '#outputs', '#performance', '#integrated'],
+                    ['#film', '#start', '#outputs', '#performance', '#integrated', '#cite'],
                 )
         js = (ROOT / "docs/site/assets/js/installer-customizer.js").read_text(encoding="utf-8")
         self.assertIn("OS_ORDER = ['macos', 'linux', 'windows']", js)
@@ -96,12 +96,16 @@ class WebsiteEditorialCopyTests(unittest.TestCase):
         self.assertNotIn("fig-route-guide.png", self.source)
         self.assertIn("workflow-overview.svg", self.source)
 
-    def test_methods_is_last_section_without_separate_references(self):
+    def test_cite_section_sits_after_methods_with_arxiv_preprint(self):
         main = self.source.split('<main id="main">', 1)[1].split('</main>', 1)[0]
         sections = re.findall(r'<section\b[^>]*\bid="([^"]+)"', main)
-        self.assertEqual(sections[-1], "integrated")
+        self.assertEqual(sections[-2:], ["integrated", "cite"])
         self.assertNotIn("demonstrations", sections)
-        self.assertNotIn('cite', sections)
+        cite = self.section("cite")
+        self.assertIn("https://arxiv.org/abs/2612.32230", cite)
+        self.assertIn("10.48550/arXiv.2612.32230", cite)
+        self.assertIn("@misc{li2026slicerdspacediffusionmriframework,", cite)
+        self.assertNotIn('class="ref-list"', self.source)
 
     def test_online_demonstrations_and_demo_box_assets_are_removed(self):
         self.assertNotIn('id="demonstrations"', self.source)
@@ -175,7 +179,7 @@ class WebsiteEditorialCopyTests(unittest.TestCase):
             self.assertEqual(len(re.findall(r'<t[hd]\b', row)), 4)
 
     def test_citations_are_direct_links_in_method_rows(self):
-        self.assertNotIn('id="cite"', self.source)
+        self.assertIn('id="cite"', self.source)
         self.assertNotIn('ref-list', self.source)
         self.assertNotIn('href="#ref-', self.source)
         self.assertIn('Papers', self.section('integrated'))
